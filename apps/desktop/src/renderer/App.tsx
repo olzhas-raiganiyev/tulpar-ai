@@ -27,6 +27,7 @@ import { SchedulePage } from "./SchedulePage.js";
 import { Settings, type SettingsTab } from "./Settings.js";
 import { ChatNews, NARROW, type SideTab, SideTabs } from "./Side.js";
 import { Search, Sidebar } from "./Sidebar.js";
+import { SkillsPage } from "./SkillsPage.js";
 import { Start } from "./Start.js";
 import { activeTurn, type ThreadView } from "./state.js";
 import { buildTimeline, changedTurn } from "./timeline.js";
@@ -41,7 +42,7 @@ const SIDEBAR_KEY = "harness.sidebar.hidden";
 /** Браузер на месте переписки: она сначала гаснет, потом уступает место; обратно — проявляется. */
 type Full = "" | "going" | "on" | "back";
 
-export type Page = "new" | "chat" | "schedule" | "memory" | "settings";
+export type Page = "new" | "chat" | "schedule" | "skills" | "memory" | "settings";
 
 /** Переключатель, который помнит себя между запусками. */
 function useStoredFlag(key: string): [boolean, (next?: boolean) => void] {
@@ -375,6 +376,7 @@ export function App({ store }: { store: HarnessStore }) {
           </div>
         ) : null}
         {page === "schedule" ? <SchedulePage snap={snap} store={store} onOpen={openThread} /> : null}
+        {page === "skills" ? <SkillsPage store={store} /> : null}
         {page === "memory" ? <MemoryPage store={store} onOpen={openThread} /> : null}
         {page === "settings" ? (
           <Settings
@@ -402,6 +404,7 @@ export function App({ store }: { store: HarnessStore }) {
                   info={snap.info[chat.thread.id]}
                   model={snap.model}
                   store={store}
+                  council={snap.council}
                   onReview={showReview}
                   page={site}
                   onShowPage={side === "browser" ? undefined : showBrowser}

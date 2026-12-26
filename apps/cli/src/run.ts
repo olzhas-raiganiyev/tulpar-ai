@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   type HarnessOptions,
@@ -82,8 +82,9 @@ export async function runCommand(argv: string[], deps: RunDeps): Promise<number>
     ...(maxSteps ? { maxSteps } : {}),
     memory,
     sessionSearch: memory !== false,
-    skills: withBuiltinSkills(loadSkillsOptions(home)),
+    skills: withBuiltinSkills(loadSkillsOptions(home), { config: join(home, "config.json") }),
     nudges: loadNudgeOptions(home),
+    checkDone: true,
     ...deps.harness,
   });
   const { io } = deps;

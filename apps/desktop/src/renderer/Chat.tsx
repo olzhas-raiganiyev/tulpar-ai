@@ -28,6 +28,7 @@ export function Chat({
   info,
   model,
   store,
+  council,
   onReview,
   page,
   onShowPage,
@@ -37,6 +38,8 @@ export function Chat({
   info: ThreadInfo | undefined;
   model: ModelInfo | null;
   store: HarnessStore;
+  /** Кнопка «Консилиум» у поля ввода (S-04). */
+  council: boolean;
   onReview: (turnId: string) => void;
   /** Открытая страница этого чата (P5-06). */
   page?: PageInfo | undefined;
@@ -177,7 +180,8 @@ export function Chat({
                   showError,
                 );
             }}
-            onSend={(text, how, files) => store.send(text, how, files)}
+            council={council}
+            onSend={(text, how, files, council) => store.send(text, how, files, council)}
             onStop={() => void store.interrupt().catch(showError)}
             thinking={
               model && {

@@ -253,13 +253,14 @@ async function renewed(o: TidyOptions, e: Entry, n: Said): Promise<string | null
   return /^\W*да(?!\p{L})/iu.test(fits) ? next : null;
 }
 
-/** Когда навыком последний раз пользовались; правка тоже считается. */
+/** Когда навыком последний раз пользовались; правка тоже считается. Выбранные человеком не в счёт. */
 function skillsIdle(store: SessionStore, skills: SkillStore, now: Date): Map<string, number> {
   const uses = store.skillUses();
   return new Map(
-    [...skills.agentOwned()].map(([name, last]) => {
+    [...skills.agentOwned()].flatMap(([name, last]) => {
+      if (skills.chosen(name)) return [];
       const used = Date.parse(uses.get(name) ?? last.at);
-      return [name, now.getTime() - Math.max(used, Date.parse(last.at))];
+      return [[name, now.getTime() - Math.max(used, Date.parse(last.at))] as const];
     }),
   );
 }

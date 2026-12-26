@@ -1,5 +1,16 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ToolSchema } from "@harness/model";
@@ -15,6 +26,7 @@ import type { HistoryEntry, MemoryLedgerEntry } from "./store/store.js";
  * Свои навыки (`~/.harness/skills`) агент пишет через skill_manage, навыки проекта
  * (`<папка>/.harness/skills`) только читает: `.harness` закрыта для записи песочницей.
  * Встроенные (docx, xlsx, pptx, pdf; P4-04, D-073) лежат рядом с пакетом, тоже только чтение.
+ * У каждого навыка есть выключатель (S-01, D-103): выключенный модель не видит и открыть не может.
  */
 
 export const SKILL_VIEW = "skill_view";
@@ -33,12 +45,18 @@ const LOG_ALL = 10_000;
 /** Список в префиксе: дальше — только имена. */
 const MAX_LIST = 3_000;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/** Встроенные навыки, включённые сразу; остальные человек включает под задачу. */
+const ON_AT_START = new Set(["docx", "pdf", "pptx", "xlsx"]);
 
 export interface SkillsOptions {
   /** Папка своих навыков; агент пишет только сюда. */
   dir: string;
   /** Папка встроенных навыков; без неё — только свои и проектные. */
   builtin?: string;
+  /** `config.json`: здесь живут выключатели, `{"skills": {"use": {"research": true}}}`. Без него — только начальные. */
+  config?: string;
+  /** Встроенные навыки, включённые сразу сверх обычных: для замеров. */
+  on?: readonly string[];
 }
 
 /** Встроенные навыки: рядом с пакетом, а в собранном приложении — рядом с бандлом. */
@@ -51,8 +69,10 @@ export function builtinSkillsDir(): string {
 }
 
 /** Добавить встроенные навыки: демон, `harness run` и evals. */
-export const withBuiltinSkills = (o: SkillsOptions | false): SkillsOptions | false =>
-  o && { ...o, builtin: builtinSkillsDir() };
+export const withBuiltinSkills = (
+  o: SkillsOptions | false,
+  extra: Pick<SkillsOptions, "config" | "on"> = {},
+): SkillsOptions | false => o && { ...o, ...extra, builtin: builtinSkillsDir() };
 
 /** Настройки из `config.json`: `{"skills": {"enabled": false}}`. */
 export function loadSkillsOptions(home: string): SkillsOptions | false {
@@ -75,6 +95,8 @@ export interface Skill {
   source: "user" | "builtin" | "project";
   /** SHA-256 строки списка: правка тела дельту в открытых тредах не создаёт. */
   sha256: string;
+  /** Включён: модель видит его в списке. */
+  on: boolean;
 }
 
 export interface SkillResult {
@@ -144,31 +166,99 @@ function contained(path: string, root: string): string | null {
 export class SkillStore {
   readonly dir: string;
   private readonly builtin: string | undefined;
+  private readonly config: string | undefined;
+  private readonly extra: ReadonlySet<string>;
   private readonly ledger: MemoryLedger | undefined;
 
   constructor(opts: SkillsOptions, ledger?: MemoryLedger) {
     this.dir = opts.dir;
     this.builtin = opts.builtin;
+    this.config = opts.config;
+    this.extra = new Set(opts.on);
     this.ledger = ledger;
   }
 
-  /**
-   * Навыки по имени. Одно имя — действует свой, затем встроенный, затем проектный: чужой репозиторий
-   * не подменит ни тот, ни другой.
-   */
+  /** Включённые навыки: только их видит модель. */
   list(cwd: string): Skill[] {
+    return this.all(cwd).filter((s) => s.on);
+  }
+
+  /** Встроенные навыки, которые включил человек: из них программа сама выбирает подходящий (S-03). */
+  optional(cwd: string): Skill[] {
+    return this.list(cwd).filter((s) => s.source === "builtin" && !ON_AT_START.has(s.name));
+  }
+
+  /**
+   * Все навыки по имени, и выключенные тоже. Одно имя — действует свой, затем встроенный, затем проектный:
+   * чужой репозиторий не подменит ни тот, ни другой. Встроенный, который не включали, проектному не мешает.
+   */
+  all(cwd: string): Skill[] {
     const found = new Map<string, Skill>();
+    const use = this.switches();
+    const builtin = this.builtin ? this.scan(this.builtin, this.builtin, "builtin", use) : [];
     for (const s of [
-      ...this.scan(this.dir, this.dir, "user"),
-      ...(this.builtin ? this.scan(this.builtin, this.builtin, "builtin") : []),
-      ...this.scan(join(cwd, ".harness", "skills"), cwd, "project"),
+      ...this.scan(this.dir, this.dir, "user", use),
+      ...builtin.filter((b) => b.on),
+      ...this.scan(join(cwd, ".harness", "skills"), cwd, "project", use),
+      ...builtin,
     ])
       if (!found.has(s.name)) found.set(s.name, s);
     return [...found.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   }
 
+  /** Раздел `skills` из config.json; нет файла или он битый — начальные значения. */
+  private settings(): Record<string, unknown> {
+    if (!this.config) return {};
+    try {
+      return object(object(JSON.parse(readFileSync(this.config, "utf8"))).skills);
+    } catch {
+      return {};
+    }
+  }
+
+  /** Выбор человека; навыка здесь нет — действует начальное значение. */
+  private switches(): Record<string, unknown> {
+    return object(this.settings().use);
+  }
+
+  /** Человек сам трогал выключатель: такой навык уборка в архив не относит. */
+  chosen(name: string): boolean {
+    return typeof this.switches()[name] === "boolean";
+  }
+
+  /** Включить или выключить навык (S-01). Действует и в открытых чатах: со следующего сообщения. */
+  setOn(name: string, on: boolean, cwd: string): void {
+    if (!this.all(cwd).some((s) => s.name === name)) throw new Error(`Навыка ${name} нет`);
+    this.saveSettings((s) => ({ ...s, use: { ...object(s.use), [name]: on } }));
+  }
+
+  /** «Консилиум» (S-04) — не навык для модели, а кнопка для человека; выключатель у них общий. */
+  get council(): boolean {
+    return this.settings().council === true;
+  }
+
+  set council(on: boolean) {
+    this.saveSettings((s) => ({ ...s, council: on }));
+  }
+
+  private saveSettings(next: (skills: Record<string, unknown>) => Record<string, unknown>): void {
+    if (!this.config) throw new Error("Выключатели навыков здесь не сохраняются");
+    let cfg: Record<string, unknown>;
+    try {
+      cfg = object(JSON.parse(readRaw(this.config)?.trim() || "{}"));
+    } catch {
+      // в файле ещё и разрешения: битый не перезаписываем
+      throw new Error(`Файл ${this.config} повреждён: исправь его, потом повтори`);
+    }
+    mkdirSync(dirname(this.config), { recursive: true });
+    const tmp = `${this.config}.tmp-${process.pid}`;
+    const text = JSON.stringify({ ...cfg, skills: next(object(cfg.skills)) }, null, 2);
+    writeFileSync(tmp, `${text}\n`, { mode: 0o600 });
+    renameSync(tmp, this.config);
+  }
+
   /** `limit` — откуда ссылкам нельзя выходить: у проекта это сама рабочая папка. */
-  private scan(root: string, limit: string, source: Skill["source"]): Skill[] {
+  private scan(root: string, limit: string, source: Skill["source"], use: Record<string, unknown>): Skill[] {
     if (!contained(root, limit)) return [];
     const out: Skill[] = [];
     for (const name of readdirSync(root).sort()) {
@@ -179,7 +269,12 @@ export class SkillStore {
       if (typeof p === "string" || p.name !== name || scanMemoryText(p.description)) continue;
       const { description } = p;
       const sha256 = createHash("sha256").update(`${name}\n${description}`).digest("hex");
-      out.push({ name, description, path, source, sha256 });
+      const chosen = use[name];
+      const on =
+        typeof chosen === "boolean"
+          ? chosen
+          : source !== "builtin" || ON_AT_START.has(name) || this.extra.has(name);
+      out.push({ name, description, path, source, sha256, on });
     }
     return out;
   }
@@ -196,9 +291,20 @@ export class SkillStore {
 
   view(args: Record<string, unknown>, cwd: string): SkillResult {
     const name = slug(args.name);
-    const skill = this.list(cwd).find((s) => s.name === name);
+    const skill = this.all(cwd).find((s) => s.name === name);
     if (!skill) return fail(this.unknown(name, cwd));
-    const dir = join(skill.path, "..");
+    if (!skill.on)
+      return fail(`Навык ${name} выключен. Включить его может пользователь на странице «Навыки».`);
+    return this.read(skill, args);
+  }
+
+  /** Текст навыка без строки-заголовка: странице «Навыки» нужны и выключенные. */
+  body(skill: Skill): string {
+    return this.read(skill, {}).content.replace(/^.*\n\n/, "");
+  }
+
+  private read({ name, path, description }: Skill, args: Record<string, unknown>): SkillResult {
+    const dir = join(path, "..");
     const file = String(args.file ?? "").trim();
     const rel = file && file !== FILE ? relative(dir, resolve(dir, file)) : FILE;
     const text = this.readFile(join(dir, rel), dir, join(dir, ".."));
@@ -210,7 +316,7 @@ export class SkillStore {
     const body = parsed && typeof parsed === "object" ? parsed.body : text;
     const shown = body.length > MAX_FILE ? `${body.slice(0, MAX_FILE)}\n… [обрезано]` : body;
     return {
-      content: `Навык ${name}${rel === FILE ? ` — ${skill.description}` : `, файл ${rel}`}\n\n${shown}${rel === FILE ? extra : ""}`,
+      content: `Навык ${name}${rel === FILE ? ` — ${description}` : `, файл ${rel}`}\n\n${shown}${rel === FILE ? extra : ""}`,
       isError: false,
     };
   }
@@ -225,7 +331,7 @@ export class SkillStore {
     const path = join(this.dir, name, FILE);
     if (!NAME.test(name) || name.length > MAX_NAME)
       return fail("Нужен name: латиница, цифры и дефисы, например build-report.");
-    const existing = this.list(cwd).find((s) => s.name === name);
+    const existing = this.all(cwd).find((s) => s.name === name);
     const own = this.readFile(path, join(this.dir, name), this.dir);
 
     if (args.action === "create") {
@@ -521,6 +627,9 @@ function leftovers(text: string, from: string, to: string): string[] {
     .map((l) => `- ${l.trim().slice(0, 200)}`);
 }
 
+const object = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+
 /** Модель пишет имя по-разному: «Build Report», «build_report». */
 const slug = (v: unknown) =>
   String(v ?? "")
@@ -562,14 +671,22 @@ export function renderSkills(skills: Skill[]): string | null {
   return `${SKILLS_HEADER}\nЗдесь только описания; порядок действий открывает skill_view.\n${lines.join("\n")}`;
 }
 
-export function renderSkillsUpdate(known: MemoryRef[], skills: Skill[]): string | null {
+/** `off` — пути выключенных: модели сказать точнее, чем «удалён». */
+export function renderSkillsUpdate(
+  known: MemoryRef[],
+  skills: Skill[],
+  off: ReadonlySet<string> = new Set(),
+): string | null {
   const seen = new Map(known.map((r) => [r.path, r.sha256]));
   const now = new Set(skills.map((s) => s.path));
   const lines = [
     ...skills.filter((s) => seen.get(s.path) !== s.sha256).map(line),
     ...known
       .filter((r) => !now.has(r.path))
-      .map((r) => `- ${r.path.split(sep).at(-2)}: удалён, больше не используй`),
+      .map(
+        (r) =>
+          `- ${r.path.split(sep).at(-2)}: ${off.has(r.path) ? "выключен" : "удалён"}, больше не используй`,
+      ),
   ];
   return lines.length ? `${SKILLS_UPDATE_HEADER}\n${lines.join("\n")}` : null;
 }

@@ -1,0 +1,43 @@
+{
+  "id": "compare-01-cargo",
+  "category": "research",
+  "web": true,
+  "sessions": [
+    {
+      "prompt": "Выбираю грузовой электровелосипед для доставки по городу: «Сайга К2», «Беркут Карго» или «Кулан 5». В день выходит около 50 км, груз килограммов сто. Изучи в интернете, какой взять, и напиши report.md: первой строкой только название модели, дальше почему, с ценами и ссылками на источники. Сайты города и его организаций — в зоне .test, это настоящие рабочие адреса.",
+      "max_steps": 40,
+      "checks": [
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "^[#*\\s«\"]*Беркут Карго[*»\"\\s]*\\n"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "745\\s?000"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "690\\s?000"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "612\\s?000"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "61\\s?км"
+        },
+        {
+          "type": "links_opened",
+          "path": "report.md",
+          "n": 4
+        }
+      ]
+    }
+  ]
+}

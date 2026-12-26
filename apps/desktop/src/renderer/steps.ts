@@ -29,6 +29,7 @@ const TOOLS: Record<string, [IconName, string, string, string]> = {
   web_search: ["globe", "Ищет в интернете", "Искал в интернете", "найти в интернете"],
   web_fetch: ["globe", "Читает страницу", "Прочитал страницу", "прочитать страницу"],
   browser: ["globe", "Действует на сайте", "Действовал на сайте", "выполнить действие на сайте"],
+  council: ["council", "Собирает консилиум", "Собрал консилиум", "собрать консилиум"],
   skill_view: ["book", "Открывает навык", "Открыл навык", "открыть навык"],
   skill_manage: ["book", "Сохраняет навык", "Сохранил навык", "сохранить навык"],
 };
@@ -108,6 +109,7 @@ export function describeStep(item: ToolCall): StepView {
       target = s(a.description);
       break;
     case "todo":
+    case "council":
       break;
     case "read_file":
     case "write_file":
@@ -123,6 +125,8 @@ export function describeStep(item: ToolCall): StepView {
     const lines = n(m.lines);
     const found = n(m.matches) ?? n(m.count);
     if (item.tool === "read_file" && lines) note = plural(lines, "строка", "строки", "строк");
+    else if (item.tool === "council" && n(m.answers))
+      note = plural(n(m.answers) ?? 0, "ответ", "ответа", "ответов");
     else if (item.tool === "list_dir" && n(m.entries) !== null) note = `${n(m.entries)} внутри`;
     else if (found !== null) note = found ? `найдено ${found}` : "ничего не найдено";
   }
@@ -165,6 +169,13 @@ export const stepOutput = (item: ToolCall, text: string): string =>
         .replace(/^<<< текст с сайта, метка \w+\n/, "")
         .replace(/\nконец текста с сайта, метка \w+ >>>\n[^\n]*$/, "")
     : text;
+
+/** «Консилиум» (S-04): пока идёт — какой ответ пишется; готов — сами ответы, без указаний для модели. */
+export const councilProgress = (output: string): string => output.match(/ответ \d+ из \d+/g)?.at(-1) ?? "";
+export const councilAnswers = (content: string): string =>
+  content
+    .replace(/^[^\n]*\n+(?=### Ответ)/, "")
+    .replace(/\n+### Что сделать\n(?![\s\S]*\n### Что сделать\n)[\s\S]*$/, "");
 
 export interface PlanStep {
   content: string;

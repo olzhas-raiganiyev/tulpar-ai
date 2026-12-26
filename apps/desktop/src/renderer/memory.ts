@@ -1,7 +1,7 @@
 import type { Item, LearnState, MemoryLogEntry } from "@harness/protocol";
 import { plural } from "./format.js";
 
-/** Модель вкладки «Память и навыки» и карточек «Запомнил» (P3-07) — без React. */
+/** Модель страницы «Память» и карточек «Запомнил» (P3-07) — без React. */
 
 type ToolCall = Extract<Item, { type: "toolCall" }>;
 

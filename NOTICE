@@ -16,6 +16,20 @@ ideas (not code, unless stated below) from the following projects:
   context compression.
   https://github.com/NousResearch/hermes-agent
 
+The optional built-in skills (packages/core/skills) are original Russian texts
+that adapt working methods from these MIT-licensed projects:
+
+- research — research prompts from Claude Cookbooks, (c) 2023 Anthropic
+  (https://github.com/anthropics/claude-cookbooks, patterns/agents/prompts)
+  and "research" from mattpocock/skills.
+- verify, planning, tdd, debugging — "verification-before-completion",
+  "writing-plans", "test-driven-development" and "systematic-debugging" from
+  obra/superpowers, (c) 2025 Jesse Vincent
+  (https://github.com/obra/superpowers).
+- debugging, grilling, tdd, code-review — "diagnosing-bugs", "grilling",
+  "tdd" and "code-review" from mattpocock/skills, (c) 2026 Matt Pocock
+  (https://github.com/mattpocock/skills).
+
 The desktop app bundles these fonts under the SIL Open Font License 1.1:
 Onest (https://github.com/simpals/onest) and JetBrains Mono
 (https://github.com/JetBrains/JetBrainsMono).

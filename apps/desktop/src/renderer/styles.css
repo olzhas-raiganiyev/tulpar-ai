@@ -1913,12 +1913,13 @@ input::placeholder {
 .rows h2 {
   margin-bottom: 8px;
 }
-.skill,
+.skill-row,
 .skill-archived,
 .log-row {
   border-top: 1px solid var(--line);
 }
-.skill summary {
+.skill summary,
+.skill-line {
   display: flex;
   align-items: baseline;
   gap: 16px;
@@ -1932,7 +1933,18 @@ input::placeholder {
   gap: 16px;
   padding: 10px 0;
 }
-.archive-about {
+.skill-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+}
+.skill-row .switch {
+  margin-top: 11px;
+}
+.skill-row.off .skill-name {
+  color: var(--sub);
+}
+.rows-about {
   margin-bottom: 10px;
   font-size: 13px;
 }
@@ -1956,8 +1968,14 @@ input::placeholder {
   white-space: nowrap;
   color: var(--sub);
 }
-.skill[open] .skill-about {
+.skill-row .skill-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   white-space: normal;
+}
+.skill[open] .skill-about {
+  -webkit-line-clamp: none;
 }
 .skill .muted {
   font-size: 12px;

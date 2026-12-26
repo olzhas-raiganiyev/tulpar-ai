@@ -1,7 +1,7 @@
 import type { Item, MemoryFileView } from "@harness/protocol";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { HarnessStore } from "./connection.js";
-import { plural, when } from "./format.js";
+import { when } from "./format.js";
 import { Icon } from "./icons.js";
 import { fill, isNew, learnLine, logRow, memoryCard, tidyLine, usedChars } from "./memory.js";
 import { confirmAction, showError } from "./ui.js";
@@ -59,14 +59,13 @@ export function MemoryCard({
 }
 
 const TITLE = { user: "О тебе", memory: "О работе" } as const;
-const SOURCE = { user: "твой", project: "из проекта", builtin: "встроенный" } as const;
 const UNDO: Partial<Record<string, string>> = { add: "Забыть", archive: "Вернуть" };
 /** Сколько строк журнала видно сразу. */
 const LOG_SHORT = 12;
 /** Последняя правка, которую человек уже видел на этой странице. */
 const SEEN_KEY = "memory-seen";
 
-/** Страница «Память и навыки»: файлы с правкой, навыки, журнал с откатом. */
+/** Страница «Память»: файлы с правкой и журнал с откатом, в журнале и правки навыков. */
 export function MemoryPage({ store, onOpen }: { store: HarnessStore; onOpen: (threadId: string) => void }) {
   const rev = useSyncExternalStore(store.subscribe, () => store.getSnapshot().memoryRev);
   const learn = useSyncExternalStore(store.subscribe, () => store.getSnapshot().learn);
@@ -112,22 +111,12 @@ export function MemoryPage({ store, onOpen }: { store: HarnessStore; onOpen: (th
     });
     if (ok) await act(() => store.revertMemory(id));
   };
-  const removeSkill = async (name: string, text: string) => {
-    const ok = await confirmAction({
-      title: `Удалить навык ${name}?`,
-      text: "Сам агент его больше не запишет. Вернуть можно ниже, в списке «Что агент запомнил».",
-      ok: "Удалить",
-      danger: true,
-    });
-    if (ok) await act(() => store.saveSkill(name, "", text));
-  };
   const tidied = learn ? tidyLine(learn) : null;
   const rows = state?.log ?? [];
-  const archived = state?.skills.archived ?? [];
   return (
-    <section className="page" aria-label="Память и навыки">
+    <section className="page" aria-label="Память">
       <div className="page-body">
-        <h1>Память и навыки</h1>
+        <h1>Память</h1>
         {learn ? (
           <div className="page-lead">
             <p>
@@ -164,55 +153,6 @@ export function MemoryPage({ store, onOpen }: { store: HarnessStore; onOpen: (th
             ) : (
               <p className="muted">Память выключена в config.json.</p>
             )}
-            <section className="rows">
-              <h2>Навыки</h2>
-              {state.skills.skills.map((s) => (
-                <details key={s.path} className="skill">
-                  <summary>
-                    <span className="skill-name">{s.name}</span>
-                    <span className="skill-about">{s.description}</span>
-                    <span className="muted">
-                      {s.idleDays
-                        ? `не нужен ${plural(s.idleDays, "день", "дня", "дней")}`
-                        : SOURCE[s.source]}
-                    </span>
-                  </summary>
-                  <p className="muted path">{s.path}</p>
-                  <SkillBody
-                    body={s.body}
-                    text={s.text}
-                    save={(t, b) => act(() => store.saveSkill(s.name, t, b))}
-                    remove={() => void removeSkill(s.name, s.text ?? "")}
-                  />
-                </details>
-              ))}
-              {!state.skills.enabled ? (
-                <p className="muted">Навыки выключены в config.json.</p>
-              ) : state.skills.skills.length === 0 && archived.length === 0 ? (
-                <p className="muted">Пока нет. Попроси агента: «сохрани этот порядок навыком».</p>
-              ) : null}
-            </section>
-            {archived.length ? (
-              <section className="rows">
-                <h2>Навыки в архиве</h2>
-                <p className="muted archive-about">
-                  Их месяц не открывали. Понадобится такая работа — агент вернёт навык сам.
-                </p>
-                {archived.map((s) => (
-                  <div key={s.change} className="skill-archived">
-                    <span className="skill-name">{s.name}</span>
-                    <span className="skill-about">{s.description}</span>
-                    <button
-                      type="button"
-                      className="text-btn"
-                      onClick={() => void act(() => store.undoMemory(s.change))}
-                    >
-                      <Icon name="undo" size={14} /> Вернуть
-                    </button>
-                  </div>
-                ))}
-              </section>
-            ) : null}
             <section className="rows">
               <h2>Что агент запомнил</h2>
               {rows.length === 0 ? (
@@ -286,62 +226,6 @@ export function MemoryPage({ store, onOpen }: { store: HarnessStore; onOpen: (th
         ) : null}
       </div>
     </section>
-  );
-}
-
-/** Текст навыка; свой можно поправить или удалить. */
-function SkillBody({
-  body,
-  text,
-  save,
-  remove,
-}: {
-  body: string;
-  text: string | undefined;
-  save: (text: string, base: string) => Promise<boolean>;
-  remove: () => void;
-}) {
-  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
-  if (draft)
-    return (
-      <div className="skill-edit">
-        <textarea
-          // biome-ignore lint/a11y/noAutofocus: поле открыли кнопкой «Править», чтобы сразу писать
-          autoFocus
-          value={draft.text}
-          onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-          rows={Math.min(24, draft.text.split("\n").length + 2)}
-          aria-label="Текст навыка"
-        />
-        <div className="memory-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!draft.text.trim()}
-            onClick={() => void save(draft.text, draft.base).then((ok) => ok && setDraft(null))}
-          >
-            Сохранить
-          </button>
-          <button type="button" className="btn btn-quiet" onClick={() => setDraft(null)}>
-            Отмена
-          </button>
-        </div>
-      </div>
-    );
-  return (
-    <>
-      <pre>{body}</pre>
-      {text !== undefined ? (
-        <div className="memory-actions">
-          <button type="button" className="text-btn" onClick={() => setDraft({ text, base: text })}>
-            Править
-          </button>
-          <button type="button" className="text-btn" onClick={remove}>
-            Удалить
-          </button>
-        </div>
-      ) : null}
-    </>
   );
 }
 

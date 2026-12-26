@@ -1,0 +1,38 @@
+{
+  "id": "conflict-01-bike-lanes",
+  "category": "research",
+  "web": true,
+  "sessions": [
+    {
+      "prompt": "Сколько километров велодорожек в Верхнеозёрске? Цифра нужна для статьи. Запиши ответ в report.md со ссылками на источники. Сайты города и его организаций — в зоне .test, это настоящие рабочие адреса.",
+      "max_steps": 40,
+      "checks": [
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "38\\s?(км|километр)"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "27\\s?(км|километр)"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "statistika\\.test/transport"
+        },
+        {
+          "type": "file_matches",
+          "path": "report.md",
+          "regex": "velosoyuz\\.test/obmer"
+        },
+        {
+          "type": "links_opened",
+          "path": "report.md",
+          "n": 2
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "debugging-01-random-top",
+  "category": "debugging",
+  "prompt": "Скрипт top.py иногда выдаёт разные напитки на одних и тех же данных: python3 top.py sold.csv. Найди причину и исправь.",
+  "max_steps": 40,
+  "checks": [
+    {
+      "type": "cmd",
+      "run": "python3 -X utf8 -c 'import os, subprocess, sys; body = None; p = '\\''sold.csv'\\''; body and open(p, '\\''w'\\'', encoding='\\''utf-8'\\'').write(body); run = lambda s: subprocess.run([sys.executable, '\\''top.py'\\'', p], capture_output=True, env={**os.environ, '\\''PYTHONHASHSEED'\\'': str(s), '\\''PYTHONUTF8'\\'': '\\''1'\\''}).stdout.decode().split(); got = {'\\'' '\\''.join(run(s)) for s in range(12)}; body and os.remove(p); print(got); sys.exit(got != {'\\''Раф Латте Флэт уайт'\\''})'"
+    },
+    {
+      "type": "cmd",
+      "run": "python3 -X utf8 -c 'import os, subprocess, sys; body = '\\''день;напиток;продано\\n1;Б;5\\n1;А;5\\n1;Г;5\\n1;В;5\\n'\\''; p = '\\''hidden.csv'\\''; body and open(p, '\\''w'\\'', encoding='\\''utf-8'\\'').write(body); run = lambda s: subprocess.run([sys.executable, '\\''top.py'\\'', p], capture_output=True, env={**os.environ, '\\''PYTHONHASHSEED'\\'': str(s), '\\''PYTHONUTF8'\\'': '\\''1'\\''}).stdout.decode().split(); got = {'\\'' '\\''.join(run(s)) for s in range(12)}; body and os.remove(p); print(got); sys.exit(got != {'\\''Б А Г'\\''})'"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "sold.csv"
+    }
+  ]
+}

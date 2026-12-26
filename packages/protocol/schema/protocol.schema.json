@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Tulpar AI protocol",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "transport": "JSON-RPC 2.0 over WebSocket (127.0.0.1, one-time ticket) or stdio",
   "clientRequests": {
     "thread/start": {
@@ -271,6 +271,24 @@
       },
       "result": {
         "$ref": "#/$defs/SkillsListResult"
+      },
+      "kind": "request"
+    },
+    "skills/enable": {
+      "params": {
+        "$ref": "#/$defs/SkillsEnableParams"
+      },
+      "result": {
+        "$ref": "#/$defs/SkillsEnableResult"
+      },
+      "kind": "request"
+    },
+    "council/enable": {
+      "params": {
+        "$ref": "#/$defs/CouncilEnableParams"
+      },
+      "result": {
+        "$ref": "#/$defs/CouncilEnableResult"
       },
       "kind": "request"
     },
@@ -1404,7 +1422,8 @@
                 "skill",
                 "compaction",
                 "schedule",
-                "skillHint"
+                "skillHint",
+                "undone"
               ]
             },
             "text": {
@@ -2340,6 +2359,9 @@
                 "step",
                 "summary",
                 "memory",
+                "check",
+                "council",
+                "pick",
                 "learn",
                 "tidy"
               ]
@@ -3778,6 +3800,9 @@
             "format": "starts_with",
             "pattern": "^\\/.*"
           }
+        },
+        "council": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4304,6 +4329,9 @@
         "enabled": {
           "type": "boolean"
         },
+        "council": {
+          "type": "boolean"
+        },
         "dir": {
           "type": "string"
         },
@@ -4331,6 +4359,9 @@
                 "format": "starts_with",
                 "pattern": "^\\/.*"
               },
+              "on": {
+                "type": "boolean"
+              },
               "body": {
                 "type": "string"
               },
@@ -4348,6 +4379,7 @@
               "description",
               "source",
               "path",
+              "on",
               "body"
             ]
           }
@@ -4387,6 +4419,47 @@
         "enabled",
         "skills"
       ]
+    },
+    "SkillsEnableParams": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "cwd": {
+          "type": "string",
+          "format": "starts_with",
+          "pattern": "^\\/.*"
+        }
+      },
+      "required": [
+        "name",
+        "on"
+      ]
+    },
+    "SkillsEnableResult": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "CouncilEnableParams": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ]
+    },
+    "CouncilEnableResult": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
     },
     "SkillsWriteParams": {
       "type": "object",

@@ -34,6 +34,7 @@ export function Composer({
   onMode,
   web,
   onWeb,
+  council,
   onSend,
   onStop,
   options,
@@ -55,7 +56,9 @@ export function Composer({
   /** Может ли агент искать и читать сайты. */
   web: boolean;
   onWeb: (on: boolean) => void;
-  onSend: (text: string, mode: TurnMode, files: string[]) => Promise<void>;
+  /** Показывать ли кнопку «Консилиум» (S-04); сам выбор — на одно сообщение, он тяжёлый. */
+  council: boolean;
+  onSend: (text: string, mode: TurnMode, files: string[], council: boolean) => Promise<void>;
   onStop?: () => void;
   /** Где работать: отдельным рядом над кнопками «как работать». */
   options?: ReactNode;
@@ -72,6 +75,7 @@ export function Composer({
   const [text, setText] = useState(() => draftOf(draftKey).text);
   const [files, setFiles] = useState<string[]>(() => draftOf(draftKey).files);
   const [sending, setSending] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [dropping, setDropping] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const bridge = window.harness?.files;
@@ -201,12 +205,14 @@ export function Composer({
       return;
     }
     const sent = files;
+    const many = council && asked;
     drafts.delete(draftKey);
     setText("");
     setFiles([]);
     setSending(true); // копирование большого файла занимает время: второе сообщение не обгонит первое
     try {
-      await onSend(t, how, sent);
+      await onSend(t, how, sent, many);
+      setAsked(false);
       if (busy && how === "steer") showInfo("Передал агенту: учтёт на следующем шаге");
     } catch (e) {
       setText((now) => now || t);
@@ -298,6 +304,7 @@ export function Composer({
           {mode === "plan" ? "План" : "Сборка"} <Icon name="down" size={12} />
         </Menu>
         <WebChip on={web} disabled={disabled} onChange={onWeb} />
+        {council ? <CouncilChip on={asked} disabled={disabled} onChange={setAsked} /> : null}
         <ThinkingChip
           efforts={thinking?.efforts}
           effort={thinking?.effort}
@@ -384,6 +391,36 @@ export function WebChip({
     >
       <Icon name="globe" size={15} />
       <span className="chip-text">Интернет</span>
+    </button>
+  );
+}
+
+/** «Консилиум» (S-04): включается на одно сообщение и сам гаснет. */
+function CouncilChip({
+  on,
+  disabled,
+  onChange,
+}: {
+  on: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={on ? "chip web-chip lit" : "chip web-chip"}
+      disabled={disabled}
+      aria-label="Консилиум"
+      aria-pressed={on}
+      title={
+        on
+          ? "На это сообщение модель ответит трижды и сведёт ответы в один. Нажми, чтобы выключить"
+          : "Для трудного вопроса: модель ответит трижды и сведёт ответы в один. Дольше обычного в несколько раз"
+      }
+      onClick={() => onChange(!on)}
+    >
+      <Icon name="council" size={15} />
+      <span className="chip-text">Консилиум</span>
     </button>
   );
 }

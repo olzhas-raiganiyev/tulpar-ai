@@ -686,23 +686,44 @@ export class RpcServer {
         const stale = this.h.learner ? staleSkills(store, s, new Date()) : new Map<string, number>();
         // без папки — только свои: ищем проектные там, где их точно нет
         const cwd = p.cwd ?? s.dir;
-        const skills = s.list(cwd).map(({ name, description, source, path }) => ({
-          name,
-          description,
-          source,
-          path,
-          // без строки-заголовка «Навык …»: имя и описание уже отдельно
-          body: s.view({ name }, cwd).content.replace(/^.*\n\n/, ""),
-          ...(source === "user" ? { text: s.text(name) } : {}),
-          ...(source === "user" && stale.has(name) ? { idleDays: stale.get(name) } : {}),
-        }));
+        const skills = s.all(cwd).map((skill) => {
+          const { name, description, source, path, on } = skill;
+          return {
+            name,
+            description,
+            source,
+            path,
+            on,
+            body: s.body(skill),
+            ...(source === "user" ? { text: s.text(name) } : {}),
+            ...(source === "user" && stale.has(name) ? { idleDays: stale.get(name) } : {}),
+          };
+        });
         const archived = s.archived().map(({ change, name, description, at }) => ({
           change,
           name,
           description,
           at,
         }));
-        return { enabled: true, dir: s.dir, skills, archived };
+        return { enabled: true, council: s.council, dir: s.dir, skills, archived };
+      }
+      case "skills/enable": {
+        const p = this.params(method, raw);
+        const s = runner.skills;
+        if (!s) throw new RpcError(ErrorCode.InvalidRequest, "Навыки выключены");
+        return this.attempt(() => {
+          s.setOn(p.name, p.on, p.cwd ?? s.dir);
+          return {};
+        });
+      }
+      case "council/enable": {
+        const p = this.params(method, raw);
+        const s = runner.skills;
+        if (!s) throw new RpcError(ErrorCode.InvalidRequest, "Навыки выключены");
+        return this.attempt(() => {
+          s.council = p.on;
+          return {};
+        });
       }
       case "skills/write": {
         const p = this.params(method, raw);
@@ -862,6 +883,7 @@ export class RpcServer {
           text: p.text,
           mode: p.mode,
           ...(attachments ? { attachments } : {}),
+          ...(p.council ? { council: true } : {}),
         });
         this.acted(method, p, turn);
         return turn;

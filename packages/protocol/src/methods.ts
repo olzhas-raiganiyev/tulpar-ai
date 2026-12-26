@@ -242,6 +242,8 @@ export const ClientRequests = {
       text: z.string().min(1),
       mode: TurnMode.default("queue"),
       attachments: z.array(z.string().startsWith("/")).optional(),
+      /** «Консилиум» для этого сообщения: три ответа и один общий (0.28.0, S-04). */
+      council: z.boolean().optional(),
     }),
     result: z.object({ turnId: TurnId }),
   },
@@ -305,6 +307,8 @@ export const ClientRequests = {
     params: z.object({ cwd: z.string().startsWith("/").optional() }),
     result: z.object({
       enabled: z.boolean(),
+      /** Есть ли у поля ввода кнопка «Консилиум» (0.28.0, S-04); навыки выключены совсем — поля нет. */
+      council: z.boolean().optional(),
       dir: z.string().optional(),
       skills: z.array(
         z.object({
@@ -312,6 +316,8 @@ export const ClientRequests = {
           description: z.string(),
           source: z.enum(["user", "builtin", "project"]),
           path: z.string().startsWith("/"),
+          /** Включён: модель видит его в списке (0.28.0). */
+          on: z.boolean(),
           body: z.string(),
           /** Файл дословно — для ручной правки; только у своих навыков (0.25.0). */
           text: z.string().optional(),
@@ -327,6 +333,13 @@ export const ClientRequests = {
         .optional(),
     }),
   },
+  /** Выключатель навыка (0.28.0, S-01); `cwd` — для навыков проекта. В открытых чатах — со следующего хода. */
+  "skills/enable": {
+    params: z.object({ name: z.string(), on: z.boolean(), cwd: z.string().startsWith("/").optional() }),
+    result: Empty,
+  },
+  /** Показывать ли кнопку «Консилиум» (0.28.0, S-04). */
+  "council/enable": { params: z.object({ on: z.boolean() }), result: Empty },
   /** Правка своего навыка целиком (0.25.0); пустой `text` — удалить, `base` — что видел пользователь. */
   "skills/write": {
     params: z.object({ name: z.string(), text: z.string(), base: z.string() }),

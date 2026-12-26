@@ -103,6 +103,8 @@ export interface Snapshot {
   schedules: Schedule[] | null;
   /** Разбор законченных чатов (P6-05); null — ещё не знаем или он выключен. */
   learn: LearnState | null;
+  /** Кнопка «Консилиум» у поля ввода (S-04): включается на странице «Навыки». */
+  council: boolean;
 }
 
 function infoFromUrl(): ConnInfo | null {
@@ -131,6 +133,7 @@ export class HarnessStore {
     memoryRev: 0,
     schedules: null,
     learn: null,
+    council: false,
   };
   private readonly listeners = new Set<() => void>();
   private readonly noticeListeners = new Set<(n: ScheduleNotice) => void>();
@@ -222,6 +225,10 @@ export class HarnessStore {
     this.sendErrors();
     // не ждём: сервер модели может долго молчать, а чаты читать уже можно
     void this.refreshModels();
+    void client.request("skills/list", {}).then(
+      (r) => this.set({ council: r.council === true }),
+      () => {},
+    );
     void client.request("schedule/list", {}).then(
       ({ schedules }) => this.set({ schedules }),
       () => {}, // оставлен работать демон прежней версии: расписания у него нет
@@ -355,6 +362,7 @@ export class HarnessStore {
     mode: AgentMode;
     web: boolean;
     effort?: ReasoningEffort | undefined;
+    council?: boolean;
   }): Promise<void> {
     const { thread } = await this.need().request("thread/start", {
       cwd: p.cwd,
@@ -367,7 +375,7 @@ export class HarnessStore {
     try {
       await this.sync(thread.id);
       if (p.mode === "plan") await this.setMode("plan");
-      await this.send(p.text, "queue", p.files);
+      await this.send(p.text, "queue", p.files, p.council);
     } catch (e) {
       this.set({ draft: p.text, draftFiles: p.files }); // тред уже открыт: текст вернётся в его поле
       throw e;
@@ -376,17 +384,24 @@ export class HarnessStore {
     }
   }
 
-  async send(text: string, mode: TurnMode, attachments: string[] = []): Promise<void> {
+  async send(text: string, mode: TurnMode, attachments: string[] = [], council = false): Promise<void> {
     const id = this.snap.currentId;
-    if (id) await this.startTurn(id, text, mode, attachments);
+    if (id) await this.startTurn(id, text, mode, attachments, council);
   }
 
-  private async startTurn(id: string, text: string, mode: TurnMode, attachments: string[]): Promise<void> {
+  private async startTurn(
+    id: string,
+    text: string,
+    mode: TurnMode,
+    attachments: string[],
+    council = false,
+  ): Promise<void> {
     await this.need().request("turn/start", {
       threadId: id,
       text,
       mode,
       ...(attachments.length ? { attachments } : {}),
+      ...(council ? { council: true } : {}),
     });
   }
 
@@ -453,17 +468,32 @@ export class HarnessStore {
 
   // ───── память и навыки (P3-07) ─────
 
-  /** Всё для вкладки одним вызовом; навыки проекта — из папки открытого треда. */
+  /** Навыки проекта — из папки открытого треда. */
+  private skillsCwd(): { cwd?: string } {
+    const cwd = this.snap.currentId ? this.snap.views[this.snap.currentId]?.thread.cwd : undefined;
+    return cwd ? { cwd } : {};
+  }
+
+  async skillsState() {
+    const r = await this.need().request("skills/list", this.skillsCwd());
+    this.set({ council: r.council === true });
+    return r;
+  }
+
+  async enableCouncil(on: boolean): Promise<void> {
+    await this.need().request("council/enable", { on });
+  }
+
+  async enableSkill(name: string, on: boolean): Promise<void> {
+    await this.need().request("skills/enable", { name, on, ...this.skillsCwd() });
+  }
+
+  /** Всё для страницы «Память» одним вызовом. */
   async memoryState() {
     const c = this.need();
-    const cwd = this.snap.currentId ? this.snap.views[this.snap.currentId]?.thread.cwd : undefined;
-    const [memory, log, skills] = await Promise.all([
-      c.request("memory/read", {}),
-      c.request("memory/log", {}),
-      c.request("skills/list", cwd ? { cwd } : {}),
-    ]);
+    const [memory, log] = await Promise.all([c.request("memory/read", {}), c.request("memory/log", {})]);
     this.set({ learn: memory.learn ?? null });
-    return { memory, log: log.entries, skills };
+    return { memory, log: log.entries };
   }
 
   async memoryChange(id: number) {

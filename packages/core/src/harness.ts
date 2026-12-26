@@ -124,6 +124,8 @@ export interface HarnessOptions {
   skills?: SkillsOptions | false;
   /** Пинки «есть ли что запомнить?» (P3-06); по умолчанию выключены, демон и `harness run` включают. */
   nudges?: NudgeOptions | false;
+  /** Возвращать модель к работе, если она пишет «готово», ничего не сделав (S-02). */
+  checkDone?: boolean;
   /** Разбор законченных чатов (P6-05); нужна память. По умолчанию выключен, демон включает. */
   learn?: LearnOptions | false;
   /**
@@ -282,6 +284,7 @@ export async function openHarness(opts: HarnessOptions): Promise<Harness> {
     ...(opts.sessionSearch ? { sessionSearch: true } : {}),
     ...(opts.skills ? { skills: opts.skills } : {}),
     ...(opts.nudges ? { nudges: opts.nudges } : {}),
+    ...(opts.checkDone ? { checkDone: true } : {}),
     ...(opts.web
       ? {
           web: {

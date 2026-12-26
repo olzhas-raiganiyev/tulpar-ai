@@ -115,6 +115,9 @@ export function logTitle(e: LogEntry): string {
         step: "",
         summary: ": сжать переписку",
         memory: ": что сохранить в память",
+        check: ": сделано ли то, что просили",
+        council: ": ещё один ответ для консилиума",
+        pick: ": какой навык подходит",
         learn: ": разбор чата",
         tidy: ": уборка памяти",
       }[e.purpose];

@@ -64,11 +64,12 @@ export function Start({
               },
             }
           }
-          onSend={async (text, _mode, files) => {
+          council={snap.council}
+          onSend={async (text, _mode, files, council) => {
             if (!cwd) return;
             const was = store.getSnapshot().currentId;
             try {
-              await store.startThread({ cwd, text, files, worktree, mode, web, effort });
+              await store.startThread({ cwd, text, files, worktree, mode, web, effort, council });
             } catch (e) {
               if (store.getSnapshot().currentId === was) throw e; // треда нет: текст остаётся здесь
               showError(e);

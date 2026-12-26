@@ -7,8 +7,18 @@ import { lostIn, lostTitle } from "./lost.js";
 import { Markdown } from "./Markdown.js";
 import { DiffTable } from "./ReviewPanel.js";
 import { parseDiff } from "./review.js";
+import { hintTitle } from "./skills.js";
 import { DECISION_LABEL, itemText } from "./state.js";
-import { describeStep, plainAddress, planSteps, siteCard, stepOutput, toolArgs } from "./steps.js";
+import {
+  councilAnswers,
+  councilProgress,
+  describeStep,
+  plainAddress,
+  planSteps,
+  siteCard,
+  stepOutput,
+  toolArgs,
+} from "./steps.js";
 import { taskView } from "./task.js";
 import { type Block, diffPreview, toolCount, type WorkEntry } from "./timeline.js";
 
@@ -76,8 +86,9 @@ function ToolStep({ entry, preview }: { entry: ToolEntry; preview: boolean }) {
         <span className="step-icon">{live ? <Spinner /> : <Icon name={v.icon} size={15} />}</span>
         <span className="step-verb">{v.verb}</span>
         <span className="step-target">
-          {v.target}
-          {v.note ? ` · ${v.note}` : ""}
+          {[v.target, v.note, live && item.tool === "council" ? councilProgress(output) : ""]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         {lost ? <span className="step-lost">{lostTitle(lost).toLowerCase()}</span> : null}
         <PlusMinus {...sum} />
@@ -119,6 +130,8 @@ function StepDetails({ item, output }: { item: ToolEntry["item"]; output: string
     );
   }
   if (item.tool === "todo") return <PlanList item={item} />;
+  if (item.tool === "council" && item.status === "completed")
+    return <Markdown text={councilAnswers(item.content ?? "")} />;
   const out = stepOutput(item, item.content ?? output);
   const args = toolArgs(item);
   const input =
@@ -170,7 +183,7 @@ function OtherStep({ entry }: { entry: Exclude<WorkEntry, { kind: "tool" }> }) {
       </div>
     );
   const thinking = i.type === "reasoning";
-  const text = thinking ? itemText(entry.iv) : i.type === "instructions" ? i.text : "";
+  const text = thinking ? itemText(entry.iv) : i.type === "instructions" || i.type === "nudge" ? i.text : "";
   return (
     <div className="step">
       <button type="button" className="step-row" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -192,6 +205,7 @@ function OtherStep({ entry }: { entry: Exclude<WorkEntry, { kind: "tool" }> }) {
 }
 
 function contextLabel(i: Item): string {
+  if (i.type === "nudge") return hintTitle(i.text);
   if (i.type !== "instructions") return "";
   if (i.kind === "snapshot")
     return `Прочитал инструкции: ${i.files.map((f) => f.path.split("/").at(-1)).join(", ")}`;

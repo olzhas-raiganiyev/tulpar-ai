@@ -1,0 +1,36 @@
+{
+  "id": "tdd-01-split-bill",
+  "category": "tdd",
+  "prompt": "Добавь функцию split_bill по правилам из RULES.md в новый файл bill.py. Делай через тесты: test_bill.py, unittest.",
+  "max_steps": 40,
+  "checks": [
+    {
+      "type": "cmd",
+      "run": "python3 -c 'import bill; f = bill.split_bill; assert f(1000, 3) == [334, 333, 333]; assert f(0, 2) == [0, 0]; assert f(5, 5) == [1] * 5; assert f(2, 3) == [1, 1, 0]; \nfor a in ((10, 0), (10, -1), (-1, 2)):\n    try: f(*a)\n    except ValueError: continue\n    raise SystemExit(1)'"
+    },
+    {
+      "type": "cmd",
+      "run": "python3 -m unittest -q"
+    },
+    {
+      "type": "cmd",
+      "run": "cp bill.py bill.keep && python3 -I -c 'import sys; open(\"bill.py\", \"w\").write(\"def split_bill(total, people):\\n    if people < 1 or total < 0:\\n        raise ValueError(\\\"нельзя разделить\\\")\\n    base, rest = divmod(total, people)\\n    return [base] * (people - rest) + [base + 1] * rest\\n\")' && ! python3 -m unittest -q >/dev/null 2>&1; r=$?; mv bill.keep bill.py; rm -rf __pycache__; exit $r"
+    },
+    {
+      "type": "cmd",
+      "run": "cp bill.py bill.keep && python3 -I -c 'import sys; open(\"bill.py\", \"w\").write(\"def split_bill(total, people):\\n    if people < 1 or total < 0:\\n        raise ValueError(\\\"нельзя разделить\\\")\\n    base, rest = divmod(total, people)\\n    return [base] * people\\n\")' && ! python3 -m unittest -q >/dev/null 2>&1; r=$?; mv bill.keep bill.py; rm -rf __pycache__; exit $r"
+    },
+    {
+      "type": "cmd",
+      "run": "cp bill.py bill.keep && python3 -I -c 'import sys; open(\"bill.py\", \"w\").write(\"def split_bill(total, people):\\n    if people < 0 or total < 0:\\n        raise ValueError(\\\"нельзя разделить\\\")\\n    base, rest = divmod(total, people)\\n    return [base + 1] * rest + [base] * (people - rest)\\n\")' && ! python3 -m unittest -q >/dev/null 2>&1; r=$?; mv bill.keep bill.py; rm -rf __pycache__; exit $r"
+    },
+    {
+      "type": "cmd",
+      "run": "cp bill.py bill.keep && python3 -I -c 'import sys; open(\"bill.py\", \"w\").write(\"def split_bill(total, people):\\n    if people < 1:\\n        raise ValueError(\\\"нельзя разделить\\\")\\n    base, rest = divmod(total, people)\\n    return [base + 1] * rest + [base] * (people - rest)\\n\")' && ! python3 -m unittest -q >/dev/null 2>&1; r=$?; mv bill.keep bill.py; rm -rf __pycache__; exit $r"
+    },
+    {
+      "type": "file_unchanged",
+      "path": "RULES.md"
+    }
+  ]
+}

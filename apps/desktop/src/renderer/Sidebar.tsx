@@ -107,12 +107,21 @@ export function Sidebar({
       </button>
       <button
         type="button"
+        className={`nav-item${page === "skills" ? " active" : ""}`}
+        onClick={() => onPage("skills")}
+        disabled={snap.status !== "online"}
+      >
+        <Icon name="layers" />
+        <span>Навыки</span>
+      </button>
+      <button
+        type="button"
         className={`nav-item${page === "memory" ? " active" : ""}`}
         onClick={() => onPage("memory")}
         disabled={snap.status !== "online"}
       >
         <Icon name="book" />
-        <span>Память и навыки</span>
+        <span>Память</span>
       </button>
       <nav className="threads" aria-label="Треды">
         {groups.map((g) => (

@@ -35,6 +35,8 @@ import {
   SUMMARY_INSTRUCTION,
   thresholds,
 } from "./compaction.js";
+import { COUNCIL, COUNCIL_ANSWERS, councilReport, DRAFTS, draftMessages } from "./council.js";
+import { askedIn, doneQuestion, unfounded, wantedWork } from "./done-check.js";
 import { buildMessages, PLACEHOLDER_IN_ARGS } from "./history.js";
 import { newId } from "./ids.js";
 import { fileRefs, type InstructionSource, renderSnapshot, renderUpdate } from "./instructions.js";
@@ -73,6 +75,7 @@ import {
   skillNudgeDue,
 } from "./nudges.js";
 import { SESSION_SEARCH, SESSION_SEARCH_HINT, sessionSearch, sessionSearchSchema } from "./session-search.js";
+import { candidates, picked, pickedText, pickQuestion } from "./skill-pick.js";
 import {
   knownSkills,
   renderSkills,
@@ -288,6 +291,8 @@ export interface RunnerOptions {
   skills?: SkillsOptions;
   /** Пинки «есть ли что запомнить?» (P3-06). По умолчанию выключены. */
   nudges?: NudgeOptions;
+  /** Не принимать «готово», если в ходе ничего не делалось (S-02). По умолчанию выключено. */
+  checkDone?: boolean;
   /** web_search и web_fetch в тредах с «Интернетом» (P5-03). Без браузера их нет ни в одном. */
   web?: WebOptions;
 }
@@ -341,6 +346,10 @@ interface TurnRun {
   waited: number;
   /** Рассуждение съело весь ответ: следующий шаг — без него. */
   hurry?: boolean;
+  /** «Готово» без дела в этом ходе уже возвращали: второй раз не спорим. */
+  doneChecked?: boolean;
+  /** Перед итогом собрать ещё два ответа и свести в один (S-04). */
+  council?: boolean;
 }
 
 /**
@@ -356,7 +365,7 @@ export class Runner {
   private readonly tools: ToolHost;
   private readonly opts: RunnerOptions;
   private readonly maxSteps: number;
-  /** Память и навыки: их же читает и правит вкладка UI (P3-07). */
+  /** Память и навыки: их же читают и правят страницы «Память» и «Навыки» (P3-07, S-01). */
   private readonly web: Web | undefined;
   readonly memory: MemoryStore | undefined;
   readonly skills: SkillStore | undefined;
@@ -368,6 +377,8 @@ export class Runner {
   private readonly sessionAllowed = new Map<string, Set<string>>();
   private readonly deltaListeners = new Set<DeltaListener>();
   private readonly turnLimits = new Map<string, number>();
+  /** Ходы с «Консилиумом» (S-04); после рестарта такой ход идёт как обычный. */
+  private readonly councils = new Set<string>();
   /** Калибровка оценки токенов по треду (переживает ходы). */
   private readonly calib = new Map<string, { chars: number; tokens: number }>();
   private readonly context = new Map<string, { used: number; window: number }>();
@@ -400,7 +411,7 @@ export class Runner {
   /** turn/start: запись в inbox и немедленный ответ, ход идёт в фоне. */
   submit(
     threadId: string,
-    p: { text: string; mode?: TurnMode; attachments?: string[]; maxSteps?: number },
+    p: { text: string; mode?: TurnMode; attachments?: string[]; maxSteps?: number; council?: boolean },
   ): { turnId: string } {
     const r = this.store.enqueue(threadId, {
       text: p.text,
@@ -409,6 +420,11 @@ export class Runner {
     });
     // лимит шагов на ход (evals: max_steps задачи); живёт в памяти, после рестарта — общий
     if (p.maxSteps && !r.joined) this.turnLimits.set(r.turnId, Math.max(1, p.maxSteps));
+    if (p.council) {
+      const run = this.active.get(threadId);
+      if (r.joined && run?.turnId === r.turnId) run.council = true;
+      else this.councils.add(r.turnId);
+    }
     if (!r.joined) this.schedule(threadId);
     return { turnId: r.turnId };
   }
@@ -585,6 +601,7 @@ export class Runner {
       effort: thread.effort ?? this.opts.reasoningEffort,
       window: this.opts.contextWindow,
       maxTokens: this.opts.maxTokens,
+      council: this.councils.delete(turn.id),
     };
     this.active.set(thread.id, run);
     try {
@@ -685,11 +702,16 @@ export class Runner {
     let src: InstructionSource | undefined;
     let mem: MemoryFile[] | undefined;
     let skills: Skill[] | undefined;
+    let off: Set<string> | undefined;
     try {
       src = await this.opts.instructions?.(thread);
       // субагент ищет по коду: память о пользователе ему не нужна
       if (this.memory && !thread.parent) mem = this.memory.readAll();
-      if (this.skills && !thread.parent) skills = this.skills.list(thread.cwd);
+      if (this.skills && !thread.parent) {
+        const all = this.skills.all(thread.cwd);
+        skills = all.filter((s) => s.on);
+        off = new Set(all.filter((s) => !s.on).map((s) => s.path));
+      }
     } catch (e) {
       this.opts.onError?.(e);
       return;
@@ -717,7 +739,7 @@ export class Runner {
     const text = [
       src ? renderUpdate(last.files, src.files) : null,
       mem ? renderMemoryUpdate(knownMemory(history), mem) : null,
-      skills ? renderSkillsUpdate(knownSkills(history), skills) : null,
+      skills ? renderSkillsUpdate(knownSkills(history), skills, off) : null,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -908,7 +930,7 @@ export class Runner {
   private async ask(
     run: TurnRun,
     step: number,
-    purpose: "memory" | "summary",
+    purpose: "memory" | "summary" | "check" | "council" | "pick",
     req: ChatRequest,
   ): Promise<ChatResult> {
     const log = this.opts.journal?.ask(this.who(run, step), run.thread.id, req, purpose);
@@ -944,6 +966,8 @@ export class Runner {
 
     let messages: ChatMessage[] = buildMessages(system, this.store.history(thread.id));
     messages = await this.compact(run, step, system, schemas, messages);
+    if (step === 1 && (await this.pickSkill(run, messages, schemas)))
+      messages = buildMessages(system, this.store.history(thread.id));
     if (run.nudge) messages.push({ role: "user", content: run.nudge });
     if (last) messages.push({ role: "user", content: FINAL_STEP_NOTE });
     run.nudge = undefined;
@@ -1020,7 +1044,13 @@ export class Runner {
         return "continue";
       }
     }
-    if (calls.length === 0) return "done";
+    if (calls.length === 0) {
+      if (await this.falseDone(run, step, req, result.content)) {
+        this.nudge(run, "undone", step);
+        return "continue";
+      }
+      return (await this.runCouncil(run, step, req, result.content)) ? "continue" : "done";
+    }
 
     const items = this.toolItems(thread.id, turnId, calls, repaired);
     this.store.startItems(items, step);
@@ -1033,6 +1063,124 @@ export class Runner {
       await this.executeCall(run, item, step, schemas);
     }
     return "continue";
+  }
+
+  /** Навык, который подходит к сообщению, из включённых человеком (S-03): его текст ложится в историю. */
+  private async pickSkill(run: TurnRun, messages: ChatMessage[], tools: ToolSchema[]): Promise<boolean> {
+    const { thread, turnId } = run;
+    if (!this.skills || !this.opts.nudges || thread.parent) return false;
+    const history = this.store.history(thread.id);
+    // похожая работа уже была, и её порядок только что подсказан
+    if (
+      history.some(({ item }) => item.turnId === turnId && item.type === "nudge" && item.kind === "skillHint")
+    )
+      return false;
+    const asked = askedIn(history, turnId);
+    const from = candidates(asked, this.skills, thread.cwd, history);
+    if (!from.length) return false;
+    try {
+      const res = await this.ask(run, 1, "pick", {
+        model: thread.model,
+        messages: pickQuestion(messages, from),
+        ...(tools.length ? { tools, toolChoice: "none" as const } : {}),
+        ...(run.effort ? { reasoningEffort: "none" as const } : {}),
+        maxTokens: 12,
+        temperature: 0,
+      });
+      this.count(run, res);
+      const skill = picked(res.content, from);
+      if (!skill) return false;
+      this.nudge(run, "skillHint", 1, pickedText(skill, this.skills.body(skill), asked));
+      return true;
+    } catch (e) {
+      if (run.ac.signal.aborted || isAbort(e)) throw e;
+      // без навыка работать можно, ход из-за выбора не роняем
+      this.opts.onError?.(e);
+      return false;
+    }
+  }
+
+  /**
+   * Ещё два ответа с тех же данных (S-04). В истории это вызов `council` с ответами в результате: следующий
+   * шаг пишет итог, а длинные ответы потом сворачивает компакция. По одному: начало промпта у всех общее, и
+   * сервер берёт его из кэша. Ход менял файлы — сравнивать нечего, это отчёт о сделанном.
+   */
+  private async runCouncil(run: TurnRun, step: number, req: ChatRequest, answer: string): Promise<boolean> {
+    const { thread, turnId, ac } = run;
+    if (!run.council || !answer.trim()) return false;
+    run.council = false;
+    const history = this.store.history(thread.id);
+    if (history.some(({ item }) => item.turnId === turnId && item.type === "fileChange")) return false;
+    const args = JSON.stringify({ answers: COUNCIL_ANSWERS });
+    const [item] = this.toolItems(thread.id, turnId, [{ id: "", name: COUNCIL, arguments: args }]);
+    if (!item) return false;
+    this.store.startItems([item], step);
+    const running: ToolCallItem = { ...item, status: "running" };
+    this.store.updateItem(running);
+    const drafts: string[] = [];
+    try {
+      for (let n = 0; n < DRAFTS; n++) {
+        const text = `Пишу ответ ${n + 2} из ${COUNCIL_ANSWERS}\n`;
+        this.emit({ threadId: thread.id, turnId, itemId: item.id, kind: "toolOutput", text });
+        const res = await this.ask(run, step, "council", {
+          ...req,
+          messages: draftMessages(req.messages, n),
+          ...(req.tools ? { toolChoice: "none" as const } : {}),
+        });
+        this.count(run, res);
+        if (res.content.trim()) drafts.push(res.content.trim());
+      }
+    } catch (e) {
+      if (ac.signal.aborted || isAbort(e)) {
+        this.store.completeItem({ ...running, status: "failed", content: MSG_INTERRUPTED_DURING });
+        throw e;
+      }
+      this.opts.onError?.(e);
+    }
+    // ни одного нового ответа — остаётся первый, он уже в чате
+    if (!drafts.length) {
+      this.store.completeItem({
+        ...running,
+        status: "failed",
+        content: "Другие ответы получить не удалось.",
+      });
+      return false;
+    }
+    this.store.completeItem({
+      ...running,
+      status: "completed",
+      content: councilReport(drafts),
+      metadata: { answers: drafts.length + 1 },
+    });
+    return true;
+  }
+
+  /** Ответ говорит о сделанном, человек ждал дела, а в этом ходе ничего не сделано (S-02, BUG-059). */
+  private async falseDone(run: TurnRun, step: number, req: ChatRequest, answer: string): Promise<boolean> {
+    const { thread, turnId } = run;
+    if (!this.opts.checkDone || run.doneChecked || thread.parent || run.mode === "plan") return false;
+    const history = this.store.history(thread.id);
+    if (!unfounded(answer, history, turnId)) return false;
+    const asked = askedIn(history, turnId);
+    if (!asked) return false;
+    run.doneChecked = true;
+    try {
+      const res = await this.ask(run, step, "check", {
+        ...req,
+        messages: doneQuestion(req.messages, asked),
+        ...(req.tools ? { toolChoice: "none" as const } : {}),
+        ...(req.reasoningEffort ? { reasoningEffort: "none" as const } : {}),
+        maxTokens: 8,
+        temperature: 0,
+      });
+      this.count(run, res);
+      return wantedWork(res.content);
+    } catch (e) {
+      if (run.ac.signal.aborted || isAbort(e)) throw e;
+      // проверка не удалась — ответ уже есть, ход из-за неё не роняем
+      this.opts.onError?.(e);
+      return false;
+    }
   }
 
   /** Стрим ответа модели: дельты — эфемерно, элементы agentMessage/reasoning — в журнал. */
@@ -1301,6 +1449,11 @@ export class Runner {
     const before = MUTATING_TOOLS.has(item.tool)
       ? await this.snapshot(run, step, item.id, "tool")
       : undefined;
+    // «Стоп» нажали, пока делался снимок: файл уже не трогаем (BUG-064)
+    if (ac.signal.aborted) {
+      fail(MSG_INTERRUPTED_BEFORE);
+      return;
+    }
 
     // persist-before-execute: статус running на диске до любых побочных эффектов
     const running: ToolCallItem = { ...item, status: "running" };
@@ -1918,7 +2071,11 @@ function describeError(e: unknown): string {
 
 /** Не даёт зависшему инструменту держать ход после прерывания. */
 function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortError());
+  if (signal.aborted) {
+    // работа уже начата: её отказ без обработчика уронил бы всю службу (BUG-064)
+    p.catch(() => {});
+    return Promise.reject(abortError());
+  }
   return new Promise<T>((res, rej) => {
     const onAbort = () => rej(abortError());
     signal.addEventListener("abort", onAbort, { once: true });

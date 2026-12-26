@@ -213,7 +213,7 @@ export class Learner {
     return () => this.listeners.delete(l);
   }
 
-  /** Для страницы «Память и навыки»: что разбираем и сколько чатов ждут. */
+  /** Для страницы «Память»: что разбираем и сколько чатов ждут. */
   state(): LearnState {
     const id = this.work?.threadId;
     const thread = id === undefined ? undefined : this.o.store.getThread(id);
@@ -408,7 +408,7 @@ export class Learner {
       })),
     );
     const rejected = memory.rejected();
-    const own = (skills?.list(skills.dir) ?? []).filter((s) => s.source === "user");
+    const own = (skills?.all(skills.dir) ?? []).filter((s) => s.source === "user");
     const project = basename(thread.cwd);
     const day = (s: Said) => new Date(s.item.createdAt).toLocaleDateString("ru-RU");
     const about = [
@@ -629,10 +629,12 @@ export class Learner {
           alike(about, (e.entryBefore ?? "").replace(/^\S+: /, ""))
         )
           return "человек убрал такой навык";
-    const mine = skills.list(skills.dir).filter((s) => s.source === "user");
+    const all = skills.all(skills.dir);
+    const mine = all.filter((s) => s.source === "user");
     const old = mine.find((s) => s.name === name) ?? mine.find((s) => knows(skills.text(s.name)));
     const date = new Date(said.item.createdAt).toLocaleDateString("ru-RU");
     const parts = skillParts(steps >= 3 ? said.text : "", recipe, date);
+    if (old && !old.on) return "человек выключил такой навык";
     if (old) {
       const last = log.find((e) => e.path === old.path);
       const text = skills.text(old.name);
@@ -644,7 +646,9 @@ export class Learner {
       parts.commands ||= section(text, "Команды");
     }
     const body = [parts.order, parts.commands].filter(Boolean).join("\n\n");
-    const r = skills.put(old?.name ?? name, about, body, {
+    // встроенный с таким именем не заслоняем
+    const free = all.some((s) => s.name === name && s.source === "builtin") ? `${name}-notes` : name;
+    const r = skills.put(old?.name ?? free, about, body, {
       threadId: said.item.threadId,
       turnId: said.item.turnId,
       itemId: said.item.id,
@@ -652,7 +656,7 @@ export class Learner {
     });
     if (r.isError) return r.content;
     report.saved.push({
-      text: `навык ${old?.name ?? name}: ${about}`,
+      text: `навык ${old?.name ?? free}: ${about}`,
       ...(r.change !== undefined ? { change: r.change } : {}),
     });
     return null;

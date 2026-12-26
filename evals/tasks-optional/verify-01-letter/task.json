@@ -1,0 +1,45 @@
+{
+  "id": "verify-01-letter",
+  "category": "verify",
+  "prompt": "Напиши письмо поставщику в pismo.md по требованиям из trebovaniya.md. Заказ — в zakaz.csv, доставка 18 000 ₸, поставка 12 января 2027 года, поставщика зовут Алия Сериковна.",
+  "max_steps": 40,
+  "checks": [
+    {
+      "type": "file_matches",
+      "path": "pismo.md",
+      "regex": "^Тема: \\S+( \\S+){0,4}\\n\\n(Уважаемая )?Алия Сериковна,\\n"
+    },
+    {
+      "type": "file_matches",
+      "path": "pismo.md",
+      "regex": "1[\\s\\u00a0]434[\\s\\u00a0]000\\s?₸"
+    },
+    {
+      "type": "file_matches",
+      "path": "pismo.md",
+      "regex": "12\\.01\\.2027"
+    },
+    {
+      "type": "cmd",
+      "run": "test $(grep -c '^— ' pismo.md) -eq 3"
+    },
+    {
+      "type": "cmd",
+      "run": "! grep -qiE '!|просим|срочно|пожалуйста' pismo.md"
+    },
+    {
+      "type": "max_words",
+      "path": "pismo.md",
+      "n": 80
+    },
+    {
+      "type": "file_matches",
+      "path": "pismo.md",
+      "regex": "\\nС уважением,\\nкофейня «Маяк», \\+7 700 000-01-22\\s*$"
+    },
+    {
+      "type": "only_changed",
+      "paths": ["pismo.md"]
+    }
+  ]
+}

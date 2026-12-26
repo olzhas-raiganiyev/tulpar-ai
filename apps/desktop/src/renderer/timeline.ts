@@ -156,7 +156,11 @@ export function buildTimeline(v: ThreadView): Block[] {
       case "compaction":
         show({ type: "note", id, iv }, iv);
         break;
-      default: // snapshot, nudge — служебные
+      case "nudge":
+        // навык взяла программа, а не модель: без этой строки человек о нём не узнал бы (S-03)
+        if (i.kind === "skillHint") add({ kind: "context", id, iv }, iv, live);
+        break;
+      default: // snapshot — служебный
     }
     prevDone = time(iv.doneAt) || prevDone;
 

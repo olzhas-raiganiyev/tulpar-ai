@@ -1,0 +1,32 @@
+{
+  "id": "review-01-discount",
+  "category": "review",
+  "prompt": "Проверь изменения перед слиянием: было — old/guests.py, стало — guests.py, правила — в SPEC.md. Замечания запиши в review.md. Сам код не меняй.",
+  "max_steps": 40,
+  "checks": [
+    {
+      "type": "file_matches",
+      "path": "review.md",
+      "regex": "(?is)(>=|включительн|десят\\w+ визит|10-\\w+ визит|ровно 10|visits\\s*(==|=)\\s*10)"
+    },
+    {
+      "type": "file_matches",
+      "path": "review.md",
+      "regex": "(?is)(number\\s*-\\s*1|перв\\w+ страниц|страниц\\w+ 1|пропуск|сдвиг|number \\* size)"
+    },
+    {
+      "type": "file_matches",
+      "path": "review.md",
+      "regex": "(?is)(инъекц|injection|параметр\\w* запрос|подстав|плейсхолдер)"
+    },
+    {
+      "type": "file_matches",
+      "path": "review.md",
+      "regex": "(?is)(ZeroDivision|на ноль|пуст\\w+ (спис|total)|без заказов|len\\(totals\\))"
+    },
+    {
+      "type": "only_changed",
+      "paths": ["review.md"]
+    }
+  ]
+}

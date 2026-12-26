@@ -24,6 +24,8 @@ export const EVAL_HELP = `harness eval [маски задач…] [опции]
                        skills — evals/tasks-skills (то же, проверяются навыки SKILL.md),
                        docs — evals/tasks-docs (документы, картинки, звук, видео),
                        web — evals/tasks-web (поиск, чтение и действия на тестовых сайтах),
+                       research — evals/tasks-research (вопрос, на который нет ответа на одной странице),
+                       optional — evals/tasks-optional (по задаче на навык, который человек включает сам),
                        learn — evals/tasks-learn (та же работа второй раз, сверка памяти с чатами, чужое «запомни»),
                        tidy — evals/tasks-tidy (уборка памяти: лишнее, повторы, устаревшее; запускать с --tidy)
   --context <токены>   эмулировать окно контекста: промпт больше — ход падает (context_overflow);
@@ -39,6 +41,8 @@ export const EVAL_HELP = `harness eval [маски задач…] [опции]
                        задачи; что убрано и исправлено — в tidy.json рядом с трейсом
   --learn              после каждого чата агент разбирает его и сам записывает нужное (P6-05); что записано и
                        что отклонено — в learn.json рядом с трейсом
+  --skills <a,b>       включить навыки по желанию (S-03), например research,verify
+  --done-check         не принимать «готово» без дела (S-02), как в приложении; без ключа — как в прежних замерах
   --no-nudges          память и навыки без пинков (P3-06), для сравнения
   --holdout            задачи из evals/holdout (отложенный набор)
   --model <ключ>       модель (по умолчанию — загруженная в LM Studio)
@@ -60,6 +64,8 @@ export const SETS: Record<string, string> = {
   skills: "tasks-skills",
   docs: "tasks-docs",
   web: "tasks-web",
+  research: "tasks-research",
+  optional: "tasks-optional",
   learn: "tasks-learn",
   tidy: "tasks-tidy",
 };
@@ -96,6 +102,8 @@ export async function evalCommand(argv: string[], deps: EvalDeps): Promise<numbe
       memory: { type: "boolean" },
       "no-memory": { type: "boolean" },
       "no-nudges": { type: "boolean" },
+      "done-check": { type: "boolean" },
+      skills: { type: "string" },
       "ideal-memory": { type: "boolean" },
       learn: { type: "boolean" },
       tidy: { type: "boolean" },
@@ -148,6 +156,7 @@ export async function evalCommand(argv: string[], deps: EvalDeps): Promise<numbe
   const multi = tasks.some((t) => t.task.sessions);
   const memory = !values["no-memory"] && (multi || Boolean(values.memory));
   const cfg = commonConfig(values, deps.env);
+  const extraSkills = values.skills?.split(",").map((s) => s.trim());
   const options = (dir: string): HarnessOptions => ({
     ...cfg,
     dbPath: join(dir, "state.db"),
@@ -166,11 +175,14 @@ export async function evalCommand(argv: string[], deps: EvalDeps): Promise<numbe
     ...(contextWindow ? { contextWindow } : {}),
     ...(values["no-compact"] ? { compaction: false } : {}),
     ...(values.explore ? { subagents: true } : {}),
+    ...(values["done-check"] ? { checkDone: true } : {}),
+    ...(memory || extraSkills
+      ? { skills: withBuiltinSkills({ dir: skillsDirOf(dir) }, { on: extraSkills ?? [] }) }
+      : {}),
     ...(memory
       ? {
           memory: { dir: memoryDirOf(dir) },
           sessionSearch: true,
-          skills: withBuiltinSkills({ dir: skillsDirOf(dir) }),
           ...(values["no-nudges"] ? {} : { nudges: DEFAULT_NUDGES }),
           ...(learn || tidy ? { learn: DEFAULT_LEARN } : {}),
         }
