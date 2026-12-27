@@ -1,14 +1,14 @@
-import type { AgentMode, ReasoningEffort } from "@harness/protocol";
+import type { AgentMode } from "@harness/protocol";
 import { useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer.js";
 import type { HarnessStore, Snapshot } from "./connection.js";
 import { baseName, groupThreads, shortFolder, threadTitle } from "./format.js";
 import { Icon } from "./icons.js";
+import { savedEffort, saveEffort } from "./prefs.js";
 import { ThreadStatus } from "./Sidebar.js";
 import { Dialog, Menu, showError, useNow } from "./ui.js";
 
 const FOLDER_KEY = "harness.folder";
-const EFFORT_KEY = "harness.effort";
 
 /** Новый тред: папка, где работать, и задача. Тред создаётся вместе с первым сообщением. */
 export function Start({
@@ -27,9 +27,9 @@ export function Start({
   const [worktree, setWorktree] = useState(false);
   const [mode, setMode] = useState<AgentMode>("build");
   const [web, setWeb] = useState(false);
-  const [wanted, setWanted] = useState(() => localStorage.getItem(EFFORT_KEY));
-  // запомненный режим мог остаться от другой модели
-  const effort: ReasoningEffort | undefined = snap.model?.efforts.find((e) => e === wanted);
+  const [picked, setPicked] = useState(() => savedEffort(snap.model?.efforts));
+  // модель могла загрузиться уже при открытом окне, а могла и смениться на другую
+  const effort = snap.model?.efforts.find((e) => e === picked) ?? savedEffort(snap.model?.efforts);
   const now = useNow(true, 1000);
   const cwd = chosen ?? recent[0] ?? null;
   const pick = (folder: string) => {
@@ -59,8 +59,8 @@ export function Start({
               efforts: snap.model.efforts,
               effort: effort ?? snap.model.effort,
               onChange: (e) => {
-                localStorage.setItem(EFFORT_KEY, e);
-                setWanted(e);
+                saveEffort(e);
+                setPicked(e);
               },
             }
           }

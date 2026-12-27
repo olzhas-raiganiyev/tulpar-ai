@@ -35,31 +35,34 @@ export function modelFoot(snap: Pick<Snapshot, "status" | "models">): { name: st
   };
 }
 
+/** Перейти на модель; не загружена — сначала спросить: прежняя выгрузится. */
+export async function chooseModel(store: HarnessStore, m: Model): Promise<void> {
+  const { models } = store.getSnapshot();
+  if (m.key === models?.current?.key) return;
+  if (!m.loaded) {
+    const now = (models?.models ?? []).filter((x) => x.loaded).map((x) => modelName(x.key));
+    const ok = await confirmAction({
+      title: `Переключиться на ${modelName(m.key)}?`,
+      text: `${now.length ? `LM Studio выгрузит ${now.join(" и ")} и загрузит` : "LM Studio загрузит"} ${modelName(m.key)}${m.sizeBytes ? ` (${gigabytes(m.sizeBytes)})` : ""}. Это займёт до пары минут.`,
+      ok: "Переключиться",
+    });
+    if (!ok) return;
+  }
+  await store.switchModel(m.key);
+}
+
 /** Выбор модели (D-090). Сама по себе модель не загружается: только отсюда и после подтверждения. */
 export function ModelMenu({ snap, store, busy }: { snap: Snapshot; store: HarnessStore; busy: boolean }) {
   const { models } = snap;
   const foot = modelFoot(snap);
   const loading = Boolean(models?.loading);
-  const choose = async (m: Model) => {
-    if (m.key === models?.current?.key) return;
-    if (!m.loaded) {
-      const now = (models?.models ?? []).filter((x) => x.loaded).map((x) => modelName(x.key));
-      const ok = await confirmAction({
-        title: `Переключиться на ${modelName(m.key)}?`,
-        text: `${now.length ? `LM Studio выгрузит ${now.join(" и ")} и загрузит` : "LM Studio загрузит"} ${modelName(m.key)}${m.sizeBytes ? ` (${gigabytes(m.sizeBytes)})` : ""}. Это займёт до пары минут.`,
-        ok: "Переключиться",
-      });
-      if (!ok) return;
-    }
-    await store.switchModel(m.key);
-  };
   const items: MenuItem[] = (models?.models ?? []).map((m) => ({
     key: m.key,
     label: modelName(m.key),
     hint: modelHint(m),
     checked: m.key === models?.current?.key,
     disabled: busy && m.key !== models?.current?.key,
-    onSelect: () => void choose(m).catch(showError),
+    onSelect: () => void chooseModel(store, m).catch(showError),
   }));
   return (
     <Menu

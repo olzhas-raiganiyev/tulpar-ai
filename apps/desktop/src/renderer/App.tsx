@@ -63,7 +63,7 @@ export function App({ store }: { store: HarnessStore }) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [page, setPage] = useState<Page>("new");
   const [search, setSearch] = useState(false);
-  const [settings, setSettings] = useState<{ tab: SettingsTab; log: LogStart }>({ tab: "look", log: {} });
+  const [settings, setSettings] = useState<{ tab: SettingsTab; log: LogStart }>({ tab: "general", log: {} });
   // ⌘, второй раз возвращает туда, откуда пришли
   const before = useRef<Page>("new");
   /** Из окна настройки открываются на прежнем разделе, но журнал — весь: отбор по чату был для другого раза. */

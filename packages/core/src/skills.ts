@@ -1,19 +1,9 @@
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmdirSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ToolSchema } from "@harness/model";
+import { fields as object, readConfig, updateConfig } from "./config-file.js";
 import { compactionView } from "./history.js";
 import { type MemoryLedger, readRaw, undoChange, writeLedgered } from "./ledger-file.js";
 import type { MemoryOrigin, MemoryRef } from "./memory.js";
@@ -208,12 +198,7 @@ export class SkillStore {
 
   /** Раздел `skills` из config.json; нет файла или он битый — начальные значения. */
   private settings(): Record<string, unknown> {
-    if (!this.config) return {};
-    try {
-      return object(object(JSON.parse(readFileSync(this.config, "utf8"))).skills);
-    } catch {
-      return {};
-    }
+    return this.config ? object(readConfig(this.config).skills) : {};
   }
 
   /** Выбор человека; навыка здесь нет — действует начальное значение. */
@@ -243,18 +228,7 @@ export class SkillStore {
 
   private saveSettings(next: (skills: Record<string, unknown>) => Record<string, unknown>): void {
     if (!this.config) throw new Error("Выключатели навыков здесь не сохраняются");
-    let cfg: Record<string, unknown>;
-    try {
-      cfg = object(JSON.parse(readRaw(this.config)?.trim() || "{}"));
-    } catch {
-      // в файле ещё и разрешения: битый не перезаписываем
-      throw new Error(`Файл ${this.config} повреждён: исправь его, потом повтори`);
-    }
-    mkdirSync(dirname(this.config), { recursive: true });
-    const tmp = `${this.config}.tmp-${process.pid}`;
-    const text = JSON.stringify({ ...cfg, skills: next(object(cfg.skills)) }, null, 2);
-    writeFileSync(tmp, `${text}\n`, { mode: 0o600 });
-    renameSync(tmp, this.config);
+    updateConfig(this.config, (cfg) => ({ ...cfg, skills: next(object(cfg.skills)) }));
   }
 
   /** `limit` — откуда ссылкам нельзя выходить: у проекта это сама рабочая папка. */
@@ -626,9 +600,6 @@ function leftovers(text: string, from: string, to: string): string[] {
     .slice(0, 5)
     .map((l) => `- ${l.trim().slice(0, 200)}`);
 }
-
-const object = (v: unknown): Record<string, unknown> =>
-  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /** Модель пишет имя по-разному: «Build Report», «build_report». */
 const slug = (v: unknown) =>

@@ -32,6 +32,7 @@ const ACTIONS: Partial<Record<ClientMethod, LogActionName>> = {
   "schedule/setEnabled": "schedule",
   "schedule/remove": "schedule",
   "schedule/run": "scheduleRun",
+  "settings/write": "settings",
 };
 
 /** `raw` — параметры, как их прислало окно: при отказе они могли и не пройти проверку. */
@@ -79,6 +80,7 @@ export function actionOf(method: ClientMethod, raw: unknown, result?: unknown): 
             ? "on"
             : "off",
     scheduleRun: "hand",
+    settings: p.learn === undefined ? undefined : p.learn ? "learnOn" : "learnOff",
   }[action as string];
   return {
     action,

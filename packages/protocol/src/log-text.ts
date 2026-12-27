@@ -30,6 +30,7 @@ const ACTIONS: Record<LogActionName, string> = {
   worktree: "Отдельная ветка",
   schedule: "Расписание",
   scheduleRun: "Запуск задачи",
+  settings: "Настройки",
 };
 
 const VALUES: Partial<Record<LogActionName, Record<string, string>>> = {
@@ -62,6 +63,7 @@ const VALUES: Partial<Record<LogActionName, Record<string, string>>> = {
     remove: "задача удалена",
   },
   scheduleRun: { auto: "по расписанию", hand: "вручную" },
+  settings: { learnOn: "разбор чатов включён", learnOff: "разбор чатов выключен" },
 };
 
 const PROBLEMS: Record<string, string> = {

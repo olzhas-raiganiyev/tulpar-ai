@@ -3,7 +3,7 @@ import type { HarnessStore } from "./connection.js";
 import { plural } from "./format.js";
 import { Icon } from "./icons.js";
 import { COUNCIL, type SkillView, skillGroups, skillTitle } from "./skills.js";
-import { confirmAction, showError } from "./ui.js";
+import { confirmAction, Switch, showError } from "./ui.js";
 
 type State = Awaited<ReturnType<HarnessStore["skillsState"]>>;
 
@@ -140,20 +140,6 @@ function SkillRow({
       </details>
       <Switch on={s.on} label={`Навык «${title}»`} toggle={toggle} />
     </div>
-  );
-}
-
-function Switch({ on, label, toggle }: { on: boolean; label: string; toggle: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className="switch"
-      aria-checked={on}
-      aria-label={label}
-      title={on ? "Выключить" : "Включить"}
-      onClick={toggle}
-    />
   );
 }
 

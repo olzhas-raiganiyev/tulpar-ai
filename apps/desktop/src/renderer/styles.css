@@ -2330,11 +2330,66 @@ input::placeholder {
   padding: 0;
   border: 0;
 }
-.setting legend {
-  margin-bottom: 14px;
+.setting legend,
+.setting-row h2 {
   padding: 0;
   font-size: 15px;
   font-weight: 600;
+}
+.setting legend {
+  margin-bottom: 14px;
+}
+.setting + .setting,
+.setting + .setting-about {
+  margin-top: 32px;
+}
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 62ch) auto;
+  gap: 28px;
+}
+.setting-row p {
+  margin-top: 6px;
+}
+.setting-row .switch {
+  margin-top: 1px;
+}
+.setting-row p,
+.setting-about {
+  max-width: 62ch;
+  font-size: 13px;
+  text-wrap: pretty;
+}
+.setting legend + .setting-about {
+  margin: -8px 0 10px;
+}
+.setting-about code {
+  overflow-wrap: anywhere;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 16px 150px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  max-width: 560px;
+  padding: 7px 0;
+}
+.choice input {
+  margin: 0;
+  align-self: center;
+  accent-color: var(--ink);
+}
+.choice .muted {
+  font-size: 13px;
+}
+.choice:has(:checked) {
+  font-weight: 500;
+}
+.choice:has(:checked) .muted {
+  font-weight: 400;
+}
+.setting:disabled .choice {
+  opacity: 0.6;
 }
 .themes {
   display: flex;

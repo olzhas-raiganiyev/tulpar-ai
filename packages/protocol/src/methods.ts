@@ -84,6 +84,15 @@ export const MemoryFileView = z.object({
 });
 export type MemoryFileView = z.infer<typeof MemoryFileView>;
 
+/** Настройки, которые хранит демон в `config.json` (0.29.0). */
+export const AppSettings = z.object({
+  /** Разбирать законченные чаты и записывать нужное в память; нет — память выключена. */
+  learn: z.boolean().optional(),
+  /** Адрес сервера моделей; меняется только в файле. */
+  server: z.string().optional(),
+});
+export type AppSettings = z.infer<typeof AppSettings>;
+
 /** Модели сервера (0.20.0). */
 export const ModelState = z.object({
   /** Модель, с которой работает ядро; null — ни одной не загружено или сервер не отвечает. */
@@ -302,6 +311,10 @@ export const ClientRequests = {
     params: z.object({ id: z.number().int().positive() }),
     result: Empty,
   },
+  /** Страница настроек (0.29.0, P7-01). Тему и ширину панелей помнит само окно. */
+  "settings/read": { params: Empty, result: AppSettings },
+  /** Меняет только то, что передано; действует сразу, без перезапуска. */
+  "settings/write": { params: AppSettings.pick({ learn: true }), result: AppSettings },
   /** Навыки: свои, встроенные и проекта `cwd`. */
   "skills/list": {
     params: z.object({ cwd: z.string().startsWith("/").optional() }),

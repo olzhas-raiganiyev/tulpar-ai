@@ -136,6 +136,12 @@ export function MemoryPage({ store, onOpen }: { store: HarnessStore; onOpen: (th
             </p>
           </div>
         ) : null}
+        {state?.memory.enabled && !learn ? (
+          <p className="page-lead">
+            Сам агент чаты не перечитывает: это выключено в настройках. Записывает только то, о чём попросишь
+            в чате.
+          </p>
+        ) : null}
         {error ? <p className="error">{error}</p> : null}
         {!state && !error ? <p className="muted">Загружаю…</p> : null}
         {state ? (

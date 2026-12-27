@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type ChatMessage, type ModelClient, ModelError, type ReasoningEffort } from "@harness/model";
 import {
@@ -10,6 +10,7 @@ import {
   TIDY_TOOL,
   type TidySummary,
 } from "@harness/protocol";
+import { fields, readConfig, updateConfig } from "./config-file.js";
 import type { Journal } from "./journal.js";
 import { asksAgent, type Recipe, recipeOf } from "./learn-commands.js";
 import {
@@ -47,17 +48,24 @@ export interface LearnOptions {
 
 export const DEFAULT_LEARN: LearnOptions = { afterMs: 10 * 60_000, idleMs: 2 * 60_000 };
 
-/** `config.json`: `{"learn": false}` или `{"learn": {"afterMinutes": 30}}`. */
+/** `config.json`: `{"learn": false}` или `{"learn": {"afterMinutes": 30, "enabled": false}}`. */
 export function loadLearnOptions(home: string): LearnOptions | false {
-  let v: unknown;
-  try {
-    v = (JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { learn?: unknown } | null)?.learn;
-  } catch {
-    // нет файла или битый — настройки по умолчанию
-  }
-  if (v === false) return false;
-  const min = (v as { afterMinutes?: unknown } | undefined)?.afterMinutes;
+  const { learn } = readConfig(join(home, "config.json"));
+  return learn === false || fields(learn).enabled === false ? false : learnTimes(home);
+}
+
+/** Когда разбирать — и для выключенного: включить могут на ходу. */
+export function learnTimes(home: string): LearnOptions {
+  const min = fields(readConfig(join(home, "config.json")).learn).afterMinutes;
   return typeof min === "number" && min >= 0 ? { ...DEFAULT_LEARN, afterMs: min * 60_000 } : DEFAULT_LEARN;
+}
+
+/** Выключатель на странице настроек (P7-01); время ожидания, если его меняли, остаётся. */
+export function saveLearn(home: string, on: boolean): void {
+  updateConfig(join(home, "config.json"), ({ learn, ...rest }) => ({
+    ...rest,
+    learn: "afterMinutes" in fields(learn) ? { ...fields(learn), enabled: on } : on,
+  }));
 }
 
 const CHECK_MS = 30_000;
@@ -155,6 +163,7 @@ export class Learner {
   private readonly offs: Array<() => void> = [];
   private waiting: (threadId: string) => boolean = () => false;
   private timer: NodeJS.Timeout | undefined;
+  private off = false;
   /** Без `threadId` — уборка. */
   private work: { threadId?: string; ac: AbortController; done: Promise<void> } | undefined;
   private lastUse = 0;
@@ -171,6 +180,7 @@ export class Learner {
 
   /** `waiting` — ждёт ли чат ответа человека: такой модель не занимает. */
   start(waiting: (threadId: string) => boolean = () => false): void {
+    this.off = false;
     if (this.timer) return;
     this.waiting = waiting;
     this.lastUse = this.now().getTime();
@@ -192,6 +202,16 @@ export class Learner {
       if (this.o.models?.switching) this.work?.ac.abort();
     });
     if (off) this.offs.push(off);
+  }
+
+  get enabled(): boolean {
+    return !this.off;
+  }
+
+  /** Выключатель на странице настроек; `start()` включает снова. */
+  async turnOff(): Promise<void> {
+    this.off = true;
+    await this.stop();
   }
 
   /** Модель нужна чату: недоразобранное начнём потом заново. */

@@ -181,6 +181,20 @@ export function Dialog({
 
 // ───── меню ─────
 
+export function Switch({ on, label, toggle }: { on: boolean; label: string; toggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="switch"
+      aria-checked={on}
+      aria-label={label}
+      title={on ? "Выключить" : "Включить"}
+      onClick={toggle}
+    />
+  );
+}
+
 export interface MenuItem {
   key: string;
   label: string;

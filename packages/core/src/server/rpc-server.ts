@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute } from "node:path";
 import {
   type ApprovalDecision,
   type ClientMethod,
+  type ClientResult,
   type DurableEvent,
   ErrorCode,
   type ItemDelta,
@@ -21,6 +22,7 @@ import { AttachmentError } from "../attachments.js";
 import { dictationHint } from "../dictation-hint.js";
 import type { Harness } from "../harness.js";
 import type { Journal } from "../journal.js";
+import { saveLearn } from "../learn.js";
 import type { MemoryFile, MemoryStore } from "../memory.js";
 import type { QuestionAnswer, QuestionRequest } from "../modes.js";
 import { Scheduler } from "../schedule.js";
@@ -249,6 +251,8 @@ export class RpcServer {
   /** Расписание (P6-02): задачи пойдут после `start()`, его вызывает демон. */
   readonly schedules: Scheduler;
   private readonly h: Harness;
+  /** Папка с `config.json`: туда пишет страница настроек. */
+  private readonly home: string | undefined;
   private readonly connections = new Set<Connection>();
   private readonly offs: Array<() => void> = [];
   /** О какой беде с моделью уже записано в журнал. */
@@ -261,8 +265,10 @@ export class RpcServer {
     approvals: ApprovalBroker,
     questions: QuestionBroker = new QuestionBroker(),
     browser: BrowserBroker = new BrowserBroker(),
+    home?: string,
   ) {
     this.h = harness;
+    this.home = home;
     this.browser = browser;
     this.approvals = approvals;
     this.questions = questions;
@@ -299,6 +305,7 @@ export class RpcServer {
     if (learner)
       this.offs.push(
         learner.onChange(() => {
+          if (!learner.enabled) return;
           for (const c of this.connections) c.notify("learn/changed", learner.state());
         }),
       );
@@ -326,6 +333,16 @@ export class RpcServer {
   /** Разбирать законченные чаты, когда модель свободна (P6-05); вызывает демон. */
   startLearning(): void {
     this.h.learner?.start((threadId) => this.waiting(threadId) !== undefined);
+  }
+
+  /** Разбор чатов, если он включён. */
+  private get learning() {
+    return this.h.learner?.enabled ? this.h.learner : undefined;
+  }
+
+  private settings(): ClientResult<"settings/read"> {
+    const { learner, journal } = this.h;
+    return { ...(learner ? { learn: learner.enabled } : {}), ...(journal ? { server: journal.server } : {}) };
   }
 
   connect(transport: ServerTransport): void {
@@ -642,7 +659,7 @@ export class RpcServer {
       }
       case "memory/read": {
         const m = runner.memory;
-        const learn = this.h.learner?.state();
+        const learn = this.learning?.state();
         return {
           enabled: Boolean(m),
           files: m ? m.readAll().map((f) => memoryFileView(m, f)) : [],
@@ -679,11 +696,25 @@ export class RpcServer {
           return {};
         });
       }
+      case "settings/read":
+        return this.settings();
+      case "settings/write": {
+        const p = this.params(method, raw);
+        const { learner } = this.h;
+        if (p.learn !== undefined && p.learn !== learner?.enabled) {
+          const { home } = this;
+          if (!learner || !home) throw new RpcError(ErrorCode.InvalidRequest, "Память выключена");
+          this.attempt(() => saveLearn(home, p.learn as boolean));
+          if (p.learn) this.startLearning();
+          else await learner.turnOff();
+        }
+        return this.settings();
+      }
       case "skills/list": {
         const p = this.params(method, raw);
         const s = runner.skills;
         if (!s) return { enabled: false, skills: [] };
-        const stale = this.h.learner ? staleSkills(store, s, new Date()) : new Map<string, number>();
+        const stale = this.learning ? staleSkills(store, s, new Date()) : new Map<string, number>();
         // без папки — только свои: ищем проектные там, где их точно нет
         const cwd = p.cwd ?? s.dir;
         const skills = s.all(cwd).map((skill) => {

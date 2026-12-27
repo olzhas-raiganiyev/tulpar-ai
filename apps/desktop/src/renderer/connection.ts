@@ -1,6 +1,7 @@
 import {
   type AgentMode,
   type ApprovalDecision,
+  type AppSettings,
   type ClientParams,
   connectWebSocket,
   type DurableEvent,
@@ -478,6 +479,15 @@ export class HarnessStore {
     const r = await this.need().request("skills/list", this.skillsCwd());
     this.set({ council: r.council === true });
     return r;
+  }
+
+  settings = (): Promise<AppSettings> => this.need().request("settings/read", {});
+
+  /** Страница настроек (P7-01): меняется только переданное, действует сразу. */
+  async saveSettings(patch: ClientParams<"settings/write">): Promise<AppSettings> {
+    const s = await this.need().request("settings/write", patch);
+    if (!s.learn) this.set({ learn: null });
+    return s;
   }
 
   async enableCouncil(on: boolean): Promise<void> {

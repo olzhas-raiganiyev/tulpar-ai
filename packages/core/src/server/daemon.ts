@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PROTOCOL_VERSION } from "@harness/protocol";
 import { type ApprovalMode, type Harness, type HarnessOptions, openHarness } from "../harness.js";
 import { Journal } from "../journal.js";
-import { loadLearnOptions } from "../learn.js";
+import { learnTimes, loadLearnOptions } from "../learn.js";
 import { loadMemoryOptions } from "../memory.js";
 import { loadNudgeOptions } from "../nudges.js";
 import { envSecrets } from "../redact.js";
@@ -120,7 +120,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     skills: withBuiltinSkills(loadSkillsOptions(opts.home), { config: join(opts.home, "config.json") }),
     nudges: loadNudgeOptions(opts.home),
     checkDone: true,
-    learn: loadLearnOptions(opts.home),
+    learn: learnTimes(opts.home),
     web: { browser, ...loadWebOptions(opts.home) },
     journal,
     maxSteps: APP_MAX_STEPS,
@@ -129,7 +129,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     journal.failure(e, { where: "app" });
     throw e;
   });
-  const server = new RpcServer(harness, approvals, questions, browser);
+  const server = new RpcServer(harness, approvals, questions, browser, opts.home);
   const { turns: recovered } = harness.runner.start();
   journal.write({
     kind: "start",
@@ -156,7 +156,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     startedAt: new Date().toISOString(),
   };
   server.schedules.start();
-  server.startLearning();
+  if (loadLearnOptions(opts.home)) server.startLearning();
+  else await harness.learner?.turnOff();
   const file = daemonInfoPath(opts.home);
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(info, null, 2), { mode: 0o600 });

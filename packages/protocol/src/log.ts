@@ -46,6 +46,7 @@ export const LogActionName = z.enum([
   "worktree",
   "schedule",
   "scheduleRun",
+  "settings",
 ]);
 export type LogActionName = z.infer<typeof LogActionName>;
 

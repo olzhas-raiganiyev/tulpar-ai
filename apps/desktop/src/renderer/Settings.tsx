@@ -1,16 +1,24 @@
-import { useState } from "react";
+import type { AppSettings } from "@harness/protocol";
+import { useEffect, useState } from "react";
 import type { HarnessStore, Snapshot } from "./connection.js";
+import { EFFORTS, modelName } from "./format.js";
+import { Spinner } from "./icons.js";
 import { type LogStart, LogView } from "./LogView.js";
+import { chooseModel, modelHint } from "./ModelMenu.js";
+import { savedEffort, saveEffort } from "./prefs.js";
 import { applyTheme, savedTheme, type Theme } from "./theme.js";
+import { Switch, showError } from "./ui.js";
 
-export type SettingsTab = "look" | "log";
+export type SettingsTab = "general" | "model" | "look" | "log";
 
 const TABS: { key: SettingsTab; label: string }[] = [
+  { key: "general", label: "Общее" },
+  { key: "model", label: "Модель" },
   { key: "look", label: "Внешний вид" },
   { key: "log", label: "Журнал" },
 ];
 
-/** Настройки (U-06): шестерёнка внизу слева или ⌘,. Остальные разделы придут с фазой 7. */
+/** Настройки (U-06, P7-01): шестерёнка внизу слева или ⌘,. Всё действует сразу, кнопки «Сохранить» нет. */
 export function Settings({
   snap,
   store,
@@ -45,8 +53,124 @@ export function Settings({
           ))}
         </div>
       </header>
-      {tab === "look" ? <Look /> : <LogView snap={snap} store={store} start={log} onOpen={onOpen} />}
+      {tab === "general" ? <General snap={snap} store={store} /> : null}
+      {tab === "model" ? <ModelTab snap={snap} store={store} /> : null}
+      {tab === "look" ? <Look /> : null}
+      {tab === "log" ? <LogView snap={snap} store={store} start={log} onOpen={onOpen} /> : null}
     </section>
+  );
+}
+
+/** Настройки демона; пока связи нет — `null`, после обрыва читаются заново. */
+function useAppSettings(
+  store: HarnessStore,
+  online: boolean,
+): [AppSettings | null, (s: AppSettings) => void] {
+  const [settings, set] = useState<AppSettings | null>(null);
+  useEffect(() => {
+    if (online) void store.settings().then(set, showError);
+  }, [store, online]);
+  return [settings, set];
+}
+
+function General({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
+  const [settings, set] = useAppSettings(store, snap.status === "online");
+  const learn = settings?.learn;
+  return (
+    <div className="settings-body">
+      {settings && learn === undefined ? <p className="muted">Память выключена в config.json.</p> : null}
+      {learn !== undefined ? (
+        <div className="setting-row">
+          <div>
+            <h2>Запоминать из чатов</h2>
+            <p className="muted">
+              Когда модель свободна, агент перечитывает законченные чаты и записывает в память, что пригодится
+              потом. Записи видно на странице «Память», каждую можно отменить. Чаты, которые прошли без
+              разбора, он прочитает, когда включишь снова.
+            </p>
+          </div>
+          <Switch
+            on={learn}
+            label="Запоминать из чатов"
+            toggle={() => void store.saveSettings({ learn: !learn }).then(set, showError)}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ModelTab({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
+  const online = snap.status === "online";
+  const [settings] = useAppSettings(store, online);
+  const [, repaint] = useState(0);
+  useEffect(() => {
+    if (online) void store.refreshModels();
+  }, [store, online]);
+  const { models, model } = snap;
+  const busy = Object.values(snap.info).some((i) => i.status === "running" || i.status === "queued");
+  const effort = savedEffort(model?.efforts) ?? model?.effort;
+  return (
+    <div className="settings-body">
+      <fieldset className="setting" disabled={!online || busy || Boolean(models?.loading)}>
+        <legend>Модель</legend>
+        <p className="muted setting-about">
+          {busy
+            ? "Агент сейчас работает. Сменить модель можно, когда он закончит."
+            : "Одна на все чаты. Если выбрать незагруженную, LM Studio выгрузит нынешнюю."}
+        </p>
+        {(models?.models ?? []).map((m) => (
+          <label key={m.key} className="choice">
+            <input
+              type="radio"
+              name="model"
+              checked={m.key === (models?.loading ?? models?.current?.key)}
+              onChange={() => void chooseModel(store, m).catch(showError)}
+            />
+            <span>{modelName(m.key)}</span>
+            <span className="muted">
+              {models?.loading === m.key ? (
+                <>
+                  <Spinner /> загружается…
+                </>
+              ) : (
+                modelHint(m)
+              )}
+            </span>
+          </label>
+        ))}
+        {models && !models.models.length ? <p className="muted">LM Studio не отвечает.</p> : null}
+      </fieldset>
+      {model && model.efforts.length > 1 ? (
+        <fieldset className="setting">
+          <legend>Рассуждения в новых чатах</legend>
+          <p className="muted setting-about">
+            Сколько модель думает перед ответом. В каждом чате это можно поменять отдельно.
+          </p>
+          {model.efforts.map((e) => (
+            <label key={e} className="choice">
+              <input
+                type="radio"
+                name="effort"
+                checked={e === effort}
+                onChange={() => {
+                  saveEffort(e);
+                  repaint((n) => n + 1);
+                }}
+              />
+              <span>{EFFORTS[e].label}</span>
+              <span className="muted">{EFFORTS[e].hint}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+      {settings?.server ? (
+        <p className="muted setting-about">
+          Сервер моделей: <code>{settings.server}</code>. Адрес задаёт поле <code>baseUrl</code> в файле{" "}
+          <code>~/.harness/config.json</code>, новый начнёт действовать после перезагрузки Mac.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
