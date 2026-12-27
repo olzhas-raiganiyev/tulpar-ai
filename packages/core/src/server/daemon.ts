@@ -7,6 +7,7 @@ import { Journal } from "../journal.js";
 import { learnTimes, loadLearnOptions } from "../learn.js";
 import { loadMemoryOptions } from "../memory.js";
 import { loadNudgeOptions } from "../nudges.js";
+import { loadPerson } from "../person.js";
 import { envSecrets } from "../redact.js";
 import { loadSkillsOptions, withBuiltinSkills } from "../skills.js";
 import { loadWebOptions } from "../web.js";
@@ -118,6 +119,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     memory,
     sessionSearch: memory !== false,
     skills: withBuiltinSkills(loadSkillsOptions(opts.home), { config: join(opts.home, "config.json") }),
+    person: () => loadPerson(opts.home),
     nudges: loadNudgeOptions(opts.home),
     checkDone: true,
     learn: learnTimes(opts.home),

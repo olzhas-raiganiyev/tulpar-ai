@@ -1,10 +1,11 @@
-import type { AppSettings } from "@harness/protocol";
-import { useEffect, useState } from "react";
+import type { AppSettings, Person } from "@harness/protocol";
+import { useEffect, useRef, useState } from "react";
 import type { HarnessStore, Snapshot } from "./connection.js";
 import { EFFORTS, modelName } from "./format.js";
 import { Spinner } from "./icons.js";
 import { type LogStart, LogView } from "./LogView.js";
 import { chooseModel, modelHint } from "./ModelMenu.js";
+import { FORMS, personExample } from "./person.js";
 import { savedEffort, saveEffort } from "./prefs.js";
 import { applyTheme, savedTheme, type Theme } from "./theme.js";
 import { Switch, showError } from "./ui.js";
@@ -78,6 +79,12 @@ function General({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
   const learn = settings?.learn;
   return (
     <div className="settings-body">
+      {settings ? (
+        <PersonFields
+          start={settings.person ?? {}}
+          save={(person) => void store.saveSettings({ person }).then(set, showError)}
+        />
+      ) : null}
       {settings && learn === undefined ? <p className="muted">Память выключена в config.json.</p> : null}
       {learn !== undefined ? (
         <div className="setting-row">
@@ -97,6 +104,71 @@ function General({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+const SAVE_AFTER = 600;
+
+/** Имя и «ты» или «вы» (P7-02). Имя сохраняется само: после паузы, по Enter и при уходе со страницы. */
+function PersonFields({ start, save }: { start: Person; save: (p: Person) => void }) {
+  const [person, setPerson] = useState(start);
+  const waiting = useRef<{ timer: number; person: Person } | null>(null);
+  const write = useRef(save);
+  write.current = save;
+  const flush = () => {
+    const w = waiting.current;
+    if (!w) return;
+    clearTimeout(w.timer);
+    waiting.current = null;
+    write.current(w.person);
+  };
+  const last = useRef(flush);
+  last.current = flush;
+  useEffect(() => () => last.current(), []);
+  const change = (next: Person, after = 0) => {
+    setPerson(next);
+    clearTimeout(waiting.current?.timer);
+    waiting.current = { person: next, timer: window.setTimeout(() => last.current(), after) };
+  };
+  return (
+    <>
+      <div className="setting">
+        <label className="setting-label" htmlFor="person-name">
+          Как к вам обращаться
+        </label>
+        <input
+          id="person-name"
+          className="setting-input"
+          value={person.name ?? ""}
+          maxLength={60}
+          placeholder="Имя, никнейм или что угодно ещё"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => change({ ...person, name: e.target.value }, SAVE_AFTER)}
+          onBlur={flush}
+          onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && flush()}
+        />
+      </div>
+      <fieldset className="setting">
+        <legend>На «ты» или на «вы»</legend>
+        <div className="choices">
+          {FORMS.map((f) => (
+            <label key={f.label}>
+              <input
+                type="radio"
+                name="form"
+                checked={person.form === f.form}
+                onChange={() => change({ ...person, form: f.form })}
+              />
+              {f.label}
+            </label>
+          ))}
+        </div>
+        <p className="muted setting-about" aria-live="polite">
+          Например: «{personExample(person)}» Действует со следующего сообщения, в открытых чатах тоже.
+        </p>
+      </fieldset>
+    </>
   );
 }
 

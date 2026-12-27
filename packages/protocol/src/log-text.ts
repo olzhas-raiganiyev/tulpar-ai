@@ -63,7 +63,11 @@ const VALUES: Partial<Record<LogActionName, Record<string, string>>> = {
     remove: "задача удалена",
   },
   scheduleRun: { auto: "по расписанию", hand: "вручную" },
-  settings: { learnOn: "разбор чатов включён", learnOff: "разбор чатов выключен" },
+  settings: {
+    learnOn: "разбор чатов включён",
+    learnOff: "разбор чатов выключен",
+    person: "обращение изменено",
+  },
 };
 
 const PROBLEMS: Record<string, string> = {

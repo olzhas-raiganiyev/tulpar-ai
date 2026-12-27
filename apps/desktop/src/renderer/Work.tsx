@@ -209,6 +209,7 @@ function contextLabel(i: Item): string {
   if (i.type !== "instructions") return "";
   if (i.kind === "snapshot")
     return `Прочитал инструкции: ${i.files.map((f) => f.path.split("/").at(-1)).join(", ")}`;
+  if (i.text.startsWith("[Обращение к пользователю")) return "Учёл, как к тебе обращаться";
   return /^\[(Память обновилась|Навыки обновились)\]/.test(i.text)
     ? "Учёл новое в памяти и навыках"
     : "Учёл новые инструкции проекта";

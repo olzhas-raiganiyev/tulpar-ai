@@ -25,6 +25,7 @@ import type { Journal } from "../journal.js";
 import { saveLearn } from "../learn.js";
 import type { MemoryFile, MemoryStore } from "../memory.js";
 import type { QuestionAnswer, QuestionRequest } from "../modes.js";
+import { loadPerson, savePerson } from "../person.js";
 import { Scheduler } from "../schedule.js";
 import type { MemoryLedgerEntry } from "../store/store.js";
 import { staleSkills } from "../tidy.js";
@@ -342,7 +343,12 @@ export class RpcServer {
 
   private settings(): ClientResult<"settings/read"> {
     const { learner, journal } = this.h;
-    return { ...(learner ? { learn: learner.enabled } : {}), ...(journal ? { server: journal.server } : {}) };
+    const person = this.home ? loadPerson(this.home) : undefined;
+    return {
+      ...(learner ? { learn: learner.enabled } : {}),
+      ...(person && Object.keys(person).length ? { person } : {}),
+      ...(journal ? { server: journal.server } : {}),
+    };
   }
 
   connect(transport: ServerTransport): void {
@@ -701,9 +707,12 @@ export class RpcServer {
       case "settings/write": {
         const p = this.params(method, raw);
         const { learner } = this.h;
+        const { home } = this;
+        if (!home) throw new RpcError(ErrorCode.InvalidRequest, "Настройки здесь не сохраняются");
+        const { person } = p;
+        if (person) this.attempt(() => savePerson(home, person));
         if (p.learn !== undefined && p.learn !== learner?.enabled) {
-          const { home } = this;
-          if (!learner || !home) throw new RpcError(ErrorCode.InvalidRequest, "Память выключена");
+          if (!learner) throw new RpcError(ErrorCode.InvalidRequest, "Память выключена");
           this.attempt(() => saveLearn(home, p.learn as boolean));
           if (p.learn) this.startLearning();
           else await learner.turnOff();

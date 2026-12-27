@@ -9,7 +9,14 @@ import {
   profileFor,
   type ReasoningEffort,
 } from "@harness/model";
-import { AGENT_NAME, APP_NAME, type ApprovalAction, modelName, type Thread } from "@harness/protocol";
+import {
+  AGENT_NAME,
+  APP_NAME,
+  type ApprovalAction,
+  modelName,
+  type Person,
+  type Thread,
+} from "@harness/protocol";
 import {
   createToolHost,
   Dictation,
@@ -122,6 +129,8 @@ export interface HarnessOptions {
   sessionSearch?: boolean;
   /** Навыки SKILL.md (P3-05); по умолчанию выключены, демон и `harness run` включают. */
   skills?: SkillsOptions | false;
+  /** Как обращаться к человеку (P7-02); демон и `harness run` берут из `config.json`. */
+  person?: () => Person;
   /** Пинки «есть ли что запомнить?» (P3-06); по умолчанию выключены, демон и `harness run` включают. */
   nudges?: NudgeOptions | false;
   /** Возвращать модель к работе, если она пишет «готово», ничего не сделав (S-02). */
@@ -283,6 +292,7 @@ export async function openHarness(opts: HarnessOptions): Promise<Harness> {
     ...(opts.memory ? { memory: opts.memory } : {}),
     ...(opts.sessionSearch ? { sessionSearch: true } : {}),
     ...(opts.skills ? { skills: opts.skills } : {}),
+    ...(opts.person ? { person: opts.person } : {}),
     ...(opts.nudges ? { nudges: opts.nudges } : {}),
     ...(opts.checkDone ? { checkDone: true } : {}),
     ...(opts.web

@@ -80,7 +80,8 @@ export function actionOf(method: ClientMethod, raw: unknown, result?: unknown): 
             ? "on"
             : "off",
     scheduleRun: "hand",
-    settings: p.learn === undefined ? undefined : p.learn ? "learnOn" : "learnOff",
+    // само имя в журнал действий не пишем
+    settings: p.person ? "person" : p.learn === undefined ? undefined : p.learn ? "learnOn" : "learnOff",
   }[action as string];
   return {
     action,

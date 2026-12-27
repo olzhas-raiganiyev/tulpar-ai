@@ -38,6 +38,7 @@ export * from "./memory-scan.js";
 export * from "./models.js";
 export * from "./modes.js";
 export * from "./nudges.js";
+export * from "./person.js";
 export * from "./redact.js";
 export * from "./runner.js";
 export * from "./server/browser-broker.js";

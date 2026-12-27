@@ -6,6 +6,7 @@ import {
   ApprovalAction,
   ApprovalDecision,
   ItemId,
+  Person,
   ReasoningEffort,
   ScheduleId,
   Thread,
@@ -88,6 +89,8 @@ export type MemoryFileView = z.infer<typeof MemoryFileView>;
 export const AppSettings = z.object({
   /** Разбирать законченные чаты и записывать нужное в память; нет — память выключена. */
   learn: z.boolean().optional(),
+  /** Как обращаться к человеку (0.30.0); передаётся целиком, пустое — без просьб. */
+  person: Person.optional(),
   /** Адрес сервера моделей; меняется только в файле. */
   server: z.string().optional(),
 });
@@ -314,7 +317,7 @@ export const ClientRequests = {
   /** Страница настроек (0.29.0, P7-01). Тему и ширину панелей помнит само окно. */
   "settings/read": { params: Empty, result: AppSettings },
   /** Меняет только то, что передано; действует сразу, без перезапуска. */
-  "settings/write": { params: AppSettings.pick({ learn: true }), result: AppSettings },
+  "settings/write": { params: AppSettings.pick({ learn: true, person: true }), result: AppSettings },
   /** Навыки: свои, встроенные и проекта `cwd`. */
   "skills/list": {
     params: z.object({ cwd: z.string().startsWith("/").optional() }),

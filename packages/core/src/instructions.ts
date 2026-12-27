@@ -174,6 +174,7 @@ export function renderSnapshot(
   src: InstructionSource,
   memory?: MemoryFile[],
   skills?: string | null,
+  person?: string | null,
 ): string {
   const parts: string[] = [CONTEXT_HEADER];
   if (src.files.length) {
@@ -183,6 +184,7 @@ export function renderSnapshot(
     );
   }
   if (memory) parts.push(renderMemory(memory));
+  if (person) parts.push(person);
   if (skills) parts.push(skills);
   if (src.environment) parts.push(src.environment);
   return parts.join("\n\n");

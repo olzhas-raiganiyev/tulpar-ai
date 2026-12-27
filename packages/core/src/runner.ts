@@ -20,6 +20,7 @@ import {
   type Item,
   type ItemDelta,
   modelName,
+  type Person,
   type Thread,
   type TokenUsage,
   type Turn,
@@ -74,6 +75,7 @@ import {
   skillHint,
   skillNudgeDue,
 } from "./nudges.js";
+import { knownPerson, renderPerson, renderPersonUpdate } from "./person.js";
 import { SESSION_SEARCH, SESSION_SEARCH_HINT, sessionSearch, sessionSearchSchema } from "./session-search.js";
 import { candidates, picked, pickedText, pickQuestion } from "./skill-pick.js";
 import {
@@ -289,6 +291,8 @@ export interface RunnerOptions {
   sessionSearch?: boolean;
   /** Навыки SKILL.md: список в префиксе, skill_view и skill_manage (P3-05). По умолчанию выключены. */
   skills?: SkillsOptions;
+  /** Как обращаться к человеку (P7-02): имя, «ты» или «вы». */
+  person?: () => Person;
   /** Пинки «есть ли что запомнить?» (P3-06). По умолчанию выключены. */
   nudges?: NudgeOptions;
   /** Не принимать «готово», если в ходе ничего не делалось (S-02). По умолчанию выключено. */
@@ -716,7 +720,8 @@ export class Runner {
       this.opts.onError?.(e);
       return;
     }
-    if (!src && !mem && !skills) return;
+    const person = thread.parent ? undefined : this.opts.person?.();
+    if (!src && !mem && !skills && !person) return;
     const history = this.store.history(thread.id);
     let last: Extract<Item, { type: "instructions" }> | undefined;
     for (const { item } of history) if (item.type === "instructions") last = item;
@@ -730,9 +735,15 @@ export class Runner {
       files,
       ...(mem ? { memory: memoryRefs(mem) } : {}),
       ...(skills ? { skills: skillRefs(skills) } : {}),
+      ...(person ? { person } : {}),
     };
     if (!last) {
-      const text = renderSnapshot(src ?? { files: [], environment: "" }, mem, skills && renderSkills(skills));
+      const text = renderSnapshot(
+        src ?? { files: [], environment: "" },
+        mem,
+        skills && renderSkills(skills),
+        person && renderPerson(person),
+      );
       this.store.recordItem({ ...base, kind: "snapshot", text }, 0);
       return;
     }
@@ -740,6 +751,7 @@ export class Runner {
       src ? renderUpdate(last.files, src.files) : null,
       mem ? renderMemoryUpdate(knownMemory(history), mem) : null,
       skills ? renderSkillsUpdate(knownSkills(history), skills, off) : null,
+      person ? renderPersonUpdate(knownPerson(history), person) : null,
     ]
       .filter(Boolean)
       .join("\n\n");

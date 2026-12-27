@@ -233,6 +233,15 @@ export const CompactionItem = z.object({
   tokensAfter: z.number().int().nonnegative(),
 });
 
+/** Как обращаться к человеку: он пишет это сам в настройках (0.30.0, P7-02). */
+export const Person = z.object({
+  /** Имя, прозвище или что угодно ещё; одной строкой. */
+  name: z.string().max(60).optional(),
+  /** «ты» или «вы»; нет — как получится. */
+  form: z.enum(["informal", "formal"]).optional(),
+});
+export type Person = z.infer<typeof Person>;
+
 /**
  * Инструкции проекта (AGENTS.md, fallback CLAUDE.md) и окружение (D-044).
  * snapshot — замороженный префикс треда, пишется один раз в первом ходе и идёт в системный промпт.
@@ -252,6 +261,8 @@ export const InstructionsItem = z.object({
   skills: z
     .array(z.object({ path: z.string().startsWith("/"), sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
     .optional(),
+  /** Как просили обращаться к человеку на момент записи (P7-02); нет — чат старше этой настройки. */
+  person: Person.optional(),
   /** Текст для модели: snapshot — инструкции, память и окружение, update — только изменения. */
   text: z.string(),
 });

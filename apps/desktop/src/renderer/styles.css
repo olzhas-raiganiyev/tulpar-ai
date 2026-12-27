@@ -2331,6 +2331,7 @@ input::placeholder {
   border: 0;
 }
 .setting legend,
+.setting-label,
 .setting-row h2 {
   padding: 0;
   font-size: 15px;
@@ -2339,7 +2340,36 @@ input::placeholder {
 .setting legend {
   margin-bottom: 14px;
 }
+.setting-label {
+  display: block;
+  margin-bottom: 10px;
+}
+.setting-input {
+  width: min(100%, 340px);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+}
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.choices input {
+  margin: 0;
+  accent-color: var(--ink);
+}
+.choices + .setting-about {
+  margin-top: 12px;
+}
 .setting + .setting,
+.setting + .setting-row,
 .setting + .setting-about {
   margin-top: 32px;
 }
