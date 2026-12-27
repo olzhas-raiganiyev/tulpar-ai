@@ -30,6 +30,7 @@ import { Search, Sidebar } from "./Sidebar.js";
 import { SkillsPage } from "./SkillsPage.js";
 import { Start } from "./Start.js";
 import { activeTurn, type ThreadView } from "./state.js";
+import { tr } from "./texts/index.js";
 import { buildTimeline, changedTurn } from "./timeline.js";
 import { confirmAction, Menu, Overlays, showError, showInfo, showNews } from "./ui.js";
 
@@ -160,7 +161,7 @@ export function App({ store }: { store: HarnessStore }) {
         if (!document.hasFocus() || (n.threadId && n.threadId === chatId)) return;
         const id = n.threadId;
         showNews(`${n.title}: ${noticeText(n)}`, {
-          label: "Открыть",
+          label: tr.common.open,
           run: () => (id ? openThread(id) : setPage("schedule")),
         });
       }),
@@ -196,7 +197,7 @@ export function App({ store }: { store: HarnessStore }) {
     // без панели управлять нечем: иначе агент ждал бы вечно
     if (site?.human) {
       browserBridge()?.control(site.chat, false);
-      showInfo("Страницей снова управляет агент");
+      showInfo(tr.app.pageBack);
     }
     setBrowser(false);
   };
@@ -247,8 +248,8 @@ export function App({ store }: { store: HarnessStore }) {
     tabs.push({
       key: "review",
       icon: "diff",
-      name: "Изменения",
-      title: "Что изменил ход",
+      name: tr.app.changes,
+      title: tr.app.turnChanges,
       on: side === "review",
       onSelect: () => showReview(turn),
     });
@@ -256,8 +257,8 @@ export function App({ store }: { store: HarnessStore }) {
     tabs.push({
       key: "browser",
       icon: "globe",
-      name: "Браузер",
-      title: site ? site.title || site.url : "Страница, на которой работает агент",
+      name: tr.app.browser,
+      title: site ? site.title || site.url : tr.app.agentPage,
       on: side === "browser",
       onSelect: showBrowser,
     });
@@ -294,8 +295,8 @@ export function App({ store }: { store: HarnessStore }) {
             <button
               type="button"
               className="icon-btn"
-              title="Показать список тредов — ⌘B"
-              aria-label="Показать список тредов"
+              title={tr.app.showThreadsHint}
+              aria-label={tr.app.showThreads}
               onClick={() => toggleSidebar(false)}
             >
               <Icon name="panel" />
@@ -314,24 +315,20 @@ export function App({ store }: { store: HarnessStore }) {
                 className="tab-btn"
                 aria-pressed={Boolean(reviewTurn)}
                 disabled={!changed && !reviewTurn}
-                title={changed ? "Что изменил последний ход" : "Агент ещё ничего не менял"}
+                title={changed ? tr.app.lastChanges : tr.app.noChanges}
                 onClick={() => showReview(reviewTurn ? null : (changed ?? null))}
               >
-                <Icon name="diff" /> Изменения
+                <Icon name="diff" /> {tr.app.changes}
               </button>
               {canBrowse ? (
                 <button
                   type="button"
                   className={`tab-btn${site ? " has-page" : ""}`}
                   aria-pressed={side === "browser"}
-                  title={
-                    site
-                      ? `Открыта страница: ${site.title || site.url}`
-                      : "Страница, на которой работает агент"
-                  }
+                  title={site ? tr.app.pageOpen(site.title || site.url) : tr.app.agentPage}
                   onClick={side === "browser" ? hideSide : showBrowser}
                 >
-                  <Icon name="globe" /> Браузер
+                  <Icon name="globe" /> {tr.app.browser}
                 </button>
               ) : null}
               {lastDoc ? (
@@ -342,23 +339,23 @@ export function App({ store }: { store: HarnessStore }) {
                   title={mine.map((d) => d.name).join("\n")}
                   onClick={() => (side === "doc" ? hideSide() : showDoc(lastDoc.id))}
                 >
-                  <Icon name="doc" /> Документы
+                  <Icon name="doc" /> {tr.app.documents}
                 </button>
               ) : null}
               <button
                 type="button"
                 className="tab-btn"
                 aria-pressed={terminal}
-                title="Терминал в папке треда — Ctrl+`"
+                title={tr.app.terminalHint}
                 onClick={() => toggleTerminal()}
               >
-                <Icon name="term" /> Терминал
+                <Icon name="term" /> {tr.app.terminal}
               </button>
               <button
                 type="button"
                 className="icon-btn"
-                title="Журнал этого чата"
-                aria-label="Журнал этого чата"
+                title={tr.app.chatLog}
+                aria-label={tr.app.chatLog}
                 onClick={() => openLog()}
               >
                 <Icon name="list" />
@@ -456,7 +453,7 @@ export function App({ store }: { store: HarnessStore }) {
           </OpenFile>
         ) : null}
         {chat && terminal ? (
-          <Suspense fallback={<div className="terminal terminal-off">Загрузка терминала…</div>}>
+          <Suspense fallback={<div className="terminal terminal-off">{tr.app.terminalLoading}</div>}>
             <TerminalPanel thread={chat.thread} onHide={() => toggleTerminal(false)} />
           </Suspense>
         ) : null}
@@ -476,36 +473,18 @@ function WorktreeMenu({ view, store }: { view: ThreadView; store: HarnessStore }
   const [busy, setBusy] = useState(false);
   if (!wt) return null;
   if (wt.state !== "active") {
-    const done = {
-      merged: "ветка слита",
-      removed: "ветка удалена",
-      kept: "ветка оставлена",
-    }[wt.state];
     return (
       <span className="pill" title={wt.branch}>
-        <Icon name="branch" size={14} /> {done}
+        <Icon name="branch" size={14} /> {tr.worktree[wt.state]}
       </span>
     );
   }
   const act = async (action: "status" | "merge" | "remove" | "keep") => {
     const ask = {
       status: null,
-      merge: {
-        title: "Слить ветку в основную папку?",
-        text: `Изменения из ${wt.branch} сохранятся коммитом от твоего имени, ветка и её папка удалятся, тред уйдёт в архив.`,
-        ok: "Слить",
-      },
-      remove: {
-        title: "Удалить ветку?",
-        text: `Всё, что не слито из ${wt.branch}, пропадёт. Тред уйдёт в архив.`,
-        ok: "Удалить",
-        danger: true,
-      },
-      keep: {
-        title: "Оставить ветку как есть?",
-        text: `Ветка ${wt.branch} и папка ${wt.path} останутся, а тред уйдёт в архив. Слить или удалить можно через git.`,
-        ok: "Оставить",
-      },
+      merge: { ...tr.worktree.merge, text: tr.worktree.merge.text(wt.branch) },
+      remove: { ...tr.worktree.remove, text: tr.worktree.remove.text(wt.branch), danger: true },
+      keep: { ...tr.worktree.keep, text: tr.worktree.keep.text(wt.branch, wt.path) },
     }[action];
     if (ask && !(await confirmAction(ask))) return;
     setBusy(true);
@@ -523,27 +502,27 @@ function WorktreeMenu({ view, store }: { view: ThreadView; store: HarnessStore }
       className="pill"
       align="right"
       disabled={busy}
-      title={`${wt.branch} от ${wt.baseBranch ?? wt.baseCommit.slice(0, 7)}`}
+      title={tr.worktree.from(wt.branch, wt.baseBranch ?? wt.baseCommit.slice(0, 7))}
       items={[
-        { key: "status", label: "Сколько изменений?", onSelect: () => void act("status") },
+        { key: "status", label: tr.worktree.status, onSelect: () => void act("status") },
         {
           key: "merge",
-          label: "Слить в основную папку",
-          hint: locked ? "когда агент закончит" : wt.branch,
+          label: tr.worktree.mergeItem,
+          hint: locked ? tr.worktree.whenDone : wt.branch,
           disabled: locked,
           onSelect: () => void act("merge"),
         },
-        { key: "keep", label: "Оставить ветку", disabled: locked, onSelect: () => void act("keep") },
+        { key: "keep", label: tr.worktree.keepItem, disabled: locked, onSelect: () => void act("keep") },
         {
           key: "remove",
-          label: "Удалить ветку",
+          label: tr.worktree.removeItem,
           danger: true,
           disabled: locked,
           onSelect: () => void act("remove"),
         },
       ]}
     >
-      <Icon name="branch" size={14} /> отдельная ветка <Icon name="down" size={12} />
+      <Icon name="branch" size={14} /> {tr.worktree.chip} <Icon name="down" size={12} />
     </Menu>
   );
 }

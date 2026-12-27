@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { fileName, fileType, fullPath, isVisual } from "./attachments.js";
 import type { HarnessStore } from "./connection.js";
-import { plural } from "./format.js";
 import { Icon, type IconName } from "./icons.js";
 import { type ReviewFile, totals } from "./review.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, showError } from "./ui.js";
 
 export function fileIconName(path: string): IconName {
@@ -36,8 +36,7 @@ function useThumbnail(path: string): string | null {
 /** Системный просмотр (Quick Look): для файлов, которые вкладкой не показать, и пока чата ещё нет. */
 export async function openPreview(path: string): Promise<void> {
   const files = window.harness?.files;
-  if (files && !(await files.preview(path)))
-    showError(`Не удалось показать «${fileName(path)}»: файла уже нет или такой тип не просматривается.`);
+  if (files && !(await files.preview(path))) showError(tr.files.cannotShow(fileName(path)));
 }
 
 /** Как открыть файл: внутри чата — вкладкой рядом (U-04). */
@@ -67,7 +66,7 @@ export function FileChip({
         <span className="file-chip-name">{name}</span>
       </button>
       {onRemove ? (
-        <button type="button" className="icon-btn" aria-label={`Убрать ${name}`} onClick={onRemove}>
+        <button type="button" className="icon-btn" aria-label={tr.files.remove(name)} onClick={onRemove}>
           <Icon name="x" size={13} />
         </button>
       ) : null}
@@ -92,7 +91,7 @@ function FileCard({ path, status }: { path: string; status: ReviewFile["status"]
       <span className="file-card-text">
         <span className="file-chip-name">{fileName(path)}</span>
         <span className="muted">
-          {fileType(path)} · {status === "added" ? "новый" : "изменён"}
+          {fileType(path)} · {status === "added" ? tr.files.added : tr.files.modified}
         </span>
       </span>
     </button>
@@ -136,7 +135,7 @@ export function TurnChanges({
     return (
       <div className="changes">
         <button type="button" className="text-btn" onClick={onReview}>
-          <Icon name="diff" size={15} /> Изменения хода
+          <Icon name="diff" size={15} /> {tr.files.turnChanges}
         </button>
       </div>
     );
@@ -147,9 +146,9 @@ export function TurnChanges({
     .slice(0, MAX_CARDS);
   const revert = async () => {
     const ok = await confirmAction({
-      title: "Откатить изменения хода?",
-      text: `${plural(files.length, "файл вернётся", "файла вернутся", "файлов вернутся")} к состоянию до хода. Переписка сохранится, агент узнает об откате.`,
-      ok: "Откатить",
+      title: tr.files.revertTitle,
+      text: tr.files.revertText(files.length),
+      ok: tr.common.revert,
       danger: true,
     });
     if (!ok) return;
@@ -163,7 +162,7 @@ export function TurnChanges({
   return (
     <div className="changes">
       {cards.length ? (
-        <section className="file-cards" aria-label="Файлы хода">
+        <section className="file-cards" aria-label={tr.files.turnFiles}>
           {cards.map((f) => (
             <FileCard key={f.path} status={f.status} path={fullPath(f.path, cwd)} />
           ))}
@@ -171,11 +170,11 @@ export function TurnChanges({
       ) : null}
       <div className="changes-row">
         <button type="button" className="text-btn strong" onClick={onReview}>
-          <Icon name="diff" size={15} /> Изменено {plural(files.length, "файл", "файла", "файлов")}
+          <Icon name="diff" size={15} /> {tr.files.changed(files.length)}
         </button>
         <PlusMinus additions={sum.additions} deletions={sum.deletions} />
         <button type="button" className="text-btn" disabled={busy} onClick={() => void revert()}>
-          <Icon name="undo" size={15} /> Откатить
+          <Icon name="undo" size={15} /> {tr.common.revert}
         </button>
       </div>
     </div>

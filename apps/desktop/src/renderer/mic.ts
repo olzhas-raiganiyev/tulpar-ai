@@ -1,3 +1,4 @@
+import { tr } from "./texts/index.js";
 /** Микрофон окна (U-02): 16 кГц, один канал — то, что ждёт Whisper, без перекодирования. */
 export const RATE = 16_000;
 
@@ -8,12 +9,6 @@ export interface MicEvents {
 }
 export type OpenMic = (on: MicEvents) => Promise<{ stop(): void }>;
 
-const REASONS: Record<string, string> = {
-  NotFoundError: "Микрофон не найден. Подключи его или выбери в настройках звука macOS.",
-  NotReadableError: "Микрофон занят или не отвечает. Проверь его в настройках звука macOS.",
-  NotAllowedError: "macOS не дала доступ к микрофону.",
-};
-
 export const openMic: OpenMic = async (on) => {
   let stream: MediaStream;
   try {
@@ -22,7 +17,7 @@ export const openMic: OpenMic = async (on) => {
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
     });
   } catch (e) {
-    throw new Error(REASONS[(e as Error).name] ?? `Микрофон не включился: ${(e as Error).message}`);
+    throw new Error(tr.voice.micErrors[(e as Error).name] ?? tr.voice.micFailed((e as Error).message));
   }
   const ctx = new AudioContext({ sampleRate: RATE });
   const stop = () => {

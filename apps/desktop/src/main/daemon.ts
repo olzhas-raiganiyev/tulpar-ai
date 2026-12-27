@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { tr } from "./texts/index.js";
 
 /**
  * Desktop не импортирует core (правило слоёв): демон — отдельный процесс `harness daemon`,
@@ -72,7 +73,7 @@ async function stopDaemon(pid: number, timeoutMs = 10_000): Promise<void> {
   process.kill(pid, "SIGTERM");
   const until = Date.now() + timeoutMs;
   while (alive(pid)) {
-    if (Date.now() > until) throw new Error(`Прежний фоновый процесс (pid ${pid}) не остановился`);
+    if (Date.now() > until) throw new Error(tr.daemon.notStopped(pid));
     await new Promise((r) => setTimeout(r, 100));
   }
 }
@@ -124,7 +125,7 @@ export async function ensureDaemon(
   const running = readDaemon(home);
   if (running) return running;
   const { cli, node } = launch;
-  if (!existsSync(cli)) throw new Error(`Не найден CLI харнесса: ${cli}. Собери проект: pnpm build`);
+  if (!existsSync(cli)) throw new Error(tr.daemon.noCli(cli));
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const logPath = join(home, "daemon.log");
   // в ошибку — только то, что написал этот запуск: старые попытки не повторяются
@@ -152,7 +153,7 @@ export async function ensureDaemon(
     await new Promise((r) => setTimeout(r, 200));
   }
   const tail = existsSync(logPath) ? logTail(readFileSync(logPath).subarray(logStart).toString("utf8")) : "";
-  throw new Error(`Демон не запустился${exitCode !== null ? ` (код ${exitCode})` : ""}. ${tail}`);
+  throw new Error(tr.daemon.notStarted(exitCode, tail));
 }
 
 /** Последние строки лога без повторов (CLI печатает одну и ту же ошибку дважды). */

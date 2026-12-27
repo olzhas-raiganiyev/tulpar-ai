@@ -533,6 +533,7 @@ export function isClientMethod(m: string): m is ClientMethod {
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 function fmt(e: z.ZodError): string {
+  // не надпись: разбор неверного запроса, для разработчика
   return e.issues.map((i) => `${i.path.join(".") || "(корень)"}: ${i.message}`).join("; ");
 }
 

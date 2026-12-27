@@ -22,6 +22,7 @@ import { canPreview, PasteStore } from "./files.js";
 import { Notices } from "./notices.js";
 import { keepSettings } from "./settings.js";
 import { type OpenRequest, TerminalHost } from "./terminal.js";
+import { tr } from "./texts/index.js";
 
 keepSettings(app.getPath("appData"), app.getPath("userData"));
 registerDocScheme();
@@ -116,7 +117,7 @@ function attachBrowser(conn: DaemonConn): void {
   url.searchParams.set("ticket", conn.ticket);
   // демон прежней версии про браузер не знает — тогда просто нет веб-инструментов
   browser.attach(url.href).catch((e: Error) => {
-    console.warn(`Браузер агента: ${e.message}`);
+    console.warn(tr.log.browser(e.message));
     browser.report("browser", e);
   });
 }
@@ -135,7 +136,7 @@ const notices = new Notices({
     app.focus({ steal: true });
     win.webContents.send("harness:notices:open");
   },
-  failed: (error) => browser.report("app", `Уведомление не показано: ${error}`),
+  failed: (error) => browser.report("app", tr.log.noNotice(error)),
 });
 browser.onNotice = (n) => notices.take(n);
 ipcMain.handle("harness:notices:take", () => {
@@ -176,18 +177,18 @@ process.on("unhandledRejection", (e) => {
 app.on("render-process-gone", (_e, wc, { reason }) => {
   if (reason === "clean-exit") return;
   const own = BrowserWindow.getAllWindows().some((w) => w.webContents === wc);
-  browser.report(own ? "window" : "browser", `Страница упала: ${reason}`);
+  browser.report(own ? "window" : "browser", tr.log.pageCrashed(reason));
 });
 app.on("child-process-gone", (_e, { type, reason }) => {
   if (reason !== "clean-exit" && reason !== "killed")
-    browser.report("app", `Процесс ${type} упал: ${reason}`);
+    browser.report("app", tr.log.processCrashed(type, reason));
 });
 ipcMain.handle("harness:log:save", async (e, filter: Parameters<BrowserLink["saveLog"]>[0]) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const day = new Date().toLocaleDateString("sv");
   const opts = {
-    title: "Сохранить журнал",
-    defaultPath: join(app.getPath("downloads"), `Журнал ${APP_NAME} ${day}.txt`),
+    title: tr.dialogs.saveLog,
+    defaultPath: join(app.getPath("downloads"), tr.dialogs.logFile(day)),
   };
   const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (r.canceled || !r.filePath) return null;
@@ -198,10 +199,9 @@ ipcMain.handle("harness:log:save", async (e, filter: Parameters<BrowserLink["sav
 async function askReplace(): Promise<boolean> {
   const r = await dialog.showMessageBox({
     type: "question",
-    message: `Работает фоновый процесс от другой версии ${APP_NAME}`,
-    detail:
-      "Новые возможности появятся после его перезапуска. Если агент сейчас выполняет задачу, она прервётся. Переписка сохранится.",
-    buttons: ["Перезапустить", "Не сейчас"],
+    message: tr.dialogs.stale,
+    detail: tr.dialogs.staleText,
+    buttons: [tr.dialogs.restart, tr.dialogs.notNow],
     defaultId: 0,
     cancelId: 1,
   });
@@ -210,7 +210,7 @@ async function askReplace(): Promise<boolean> {
 ipcMain.handle("harness:pickFolder", async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const opts = {
-    title: "Рабочая папка агента",
+    title: tr.dialogs.folder,
     properties: ["openDirectory", "createDirectory"] as Array<"openDirectory" | "createDirectory">,
   };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
@@ -223,14 +223,11 @@ const pasted = new PasteStore(app.getPath("temp"));
 const picked = new Set<string>();
 
 // диктовка (U-02): окно пишет звук, демон распознаёт; запись после этого удаляется
-const MIC_CLOSED = {
-  problem: `macOS не даёт доступ к микрофону. Включи ${APP_NAME} в настройках: Конфиденциальность → Микрофон.`,
-  need: "permission",
-};
+const micClosed = () => ({ problem: tr.dialogs.noMic, need: "permission" });
 ipcMain.handle("harness:voice:start", async () => {
   const r = await browser.prepareVoice();
   if (r.problem) return r;
-  return (await systemPreferences.askForMediaAccess("microphone")) ? {} : MIC_CLOSED;
+  return (await systemPreferences.askForMediaAccess("microphone")) ? {} : micClosed();
 });
 ipcMain.on("harness:voice:keep", () => void browser.prepareVoice().catch(() => {}));
 ipcMain.handle("harness:voice:text", async (_e, wav: unknown, chat: unknown, draft: unknown) => {
@@ -303,7 +300,7 @@ ipcMain.on("harness:docs:reveal", (_e, id: unknown) => documents.reveal(id));
 ipcMain.handle("harness:files:pick", async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const opts = {
-    title: "Файлы для агента",
+    title: tr.dialogs.files,
     properties: ["openFile", "multiSelections"] as Array<"openFile" | "multiSelections">,
   };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);

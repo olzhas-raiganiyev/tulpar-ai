@@ -1,4 +1,4 @@
-import type { CellLook, CellValue, Workbook, WorkbookSheet } from "@harness/protocol";
+import { type CellLook, type CellValue, lang, type Workbook, type WorkbookSheet } from "@harness/protocol";
 import { formatCell, general } from "./cell-format.js";
 
 /** Таблица для вкладки (U-05): размеры, поиск ячейки и выделение. Без React и DOM, чтобы проверять тестами. */
@@ -317,12 +317,18 @@ export function toTsv(s: Sheet, a: Area): string {
   return out.join("\n");
 }
 
+// не надпись: по дню, месяцу и разделителям узнаём готовую дату
+const DATE = {
+  ru: /\d[.:-]\d|[а-я]{3}/i, // не надпись: месяц словом
+  en: /\d[:/-]\d|\d\.\d+\.\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)/i,
+};
+
 /** Полное содержимое ячейки: формула или значение без округления. */
 export function content(cell: Cell | undefined): string {
   if (!cell) return "";
   if (cell.formula !== undefined) return cell.formula;
   // у даты без округления — непонятное число
-  const dated = typeof cell.value === "number" && /\d[.:-]\d|[а-я]{3}/i.test(cell.text) && cell.look.format;
+  const dated = typeof cell.value === "number" && DATE[lang()].test(cell.text) && cell.look.format;
   return typeof cell.value === "number" && !dated ? general(cell.value) : cell.text;
 }
 

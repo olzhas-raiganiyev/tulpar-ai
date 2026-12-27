@@ -2,10 +2,11 @@ import type { Thread, ThreadInfo } from "@harness/protocol";
 import { useMemo, useState } from "react";
 import type { Page } from "./App.js";
 import type { HarnessStore, Snapshot } from "./connection.js";
-import { duration, folderOf, groupThreads, shortFolder, threadTitle, when } from "./format.js";
+import { folderOf, groupThreads, roughDuration, shortFolder, threadTitle, when } from "./format.js";
 import { Icon, Spinner } from "./icons.js";
 import { ModelMenu } from "./ModelMenu.js";
 import { listedThreads, newsCount } from "./schedule.js";
+import { tr } from "./texts/index.js";
 import { Dialog, useNow } from "./ui.js";
 
 /** Состояние треда справа от названия: ждёт тебя, работает или когда был. */
@@ -21,19 +22,19 @@ export function ThreadStatus({
   if (info?.status === "waiting")
     return (
       <span className="thread-state waiting">
-        <span className="dot" /> ждёт
+        <span className="dot" /> {tr.sidebar.waiting}
       </span>
     );
   if (info?.status === "running" || info?.status === "queued")
     return (
       <span className="thread-state">
         <Spinner />
-        {info.since ? duration(now - Date.parse(info.since)).replace(/ \d+ с$/, "") : "в очереди"}
+        {info.since ? roughDuration(now - Date.parse(info.since)) : tr.sidebar.queued}
       </span>
     );
   if (info?.unseen)
     return (
-      <span className="thread-state unseen" title="Закончено по расписанию, чат ещё не открывали">
+      <span className="thread-state unseen" title={tr.sidebar.unseen}>
         <span className="dot" /> {when(thread.updatedAt, new Date(now))}
       </span>
     );
@@ -70,8 +71,8 @@ export function Sidebar({
         <button
           type="button"
           className="icon-btn"
-          title="Скрыть список тредов — ⌘B"
-          aria-label="Скрыть список тредов"
+          title={tr.sidebar.hideHint}
+          aria-label={tr.sidebar.hide}
           onClick={onHide}
         >
           <Icon name="panel" />
@@ -83,12 +84,12 @@ export function Sidebar({
         onClick={() => onPage("new")}
       >
         <Icon name="plus" width={1.7} />
-        <span>Новый тред</span>
+        <span>{tr.sidebar.newThread}</span>
         <kbd>⌘N</kbd>
       </button>
       <button type="button" className="nav-item" onClick={onSearch}>
         <Icon name="search" />
-        <span>Найти</span>
+        <span>{tr.sidebar.find}</span>
         <kbd>⌘K</kbd>
       </button>
       <button
@@ -98,9 +99,9 @@ export function Sidebar({
         disabled={snap.status !== "online"}
       >
         <Icon name="clock" />
-        <span>Расписание</span>
+        <span>{tr.sidebar.schedule}</span>
         {news ? (
-          <b className="news" title="Запуски, которые ждут тебя или закончились без тебя">
+          <b className="news" title={tr.sidebar.news}>
             {news}
           </b>
         ) : null}
@@ -112,7 +113,7 @@ export function Sidebar({
         disabled={snap.status !== "online"}
       >
         <Icon name="layers" />
-        <span>Навыки</span>
+        <span>{tr.sidebar.skills}</span>
       </button>
       <button
         type="button"
@@ -121,9 +122,9 @@ export function Sidebar({
         disabled={snap.status !== "online"}
       >
         <Icon name="book" />
-        <span>Память</span>
+        <span>{tr.sidebar.memory}</span>
       </button>
-      <nav className="threads" aria-label="Треды">
+      <nav className="threads" aria-label={tr.sidebar.threads}>
         {groups.map((g) => (
           <section key={g.folder} className="thread-group" aria-label={g.name}>
             <h2 title={g.folder}>
@@ -152,7 +153,7 @@ export function Sidebar({
           </section>
         ))}
         {snap.status === "online" && groups.length === 0 ? (
-          <p className="threads-empty">Здесь появятся твои треды, сгруппированные по папкам.</p>
+          <p className="threads-empty">{tr.sidebar.empty}</p>
         ) : null}
       </nav>
       <div className="sidebar-foot">
@@ -160,8 +161,8 @@ export function Sidebar({
         <button
           type="button"
           className={`icon-btn${page === "settings" ? " active" : ""}`}
-          title="Настройки — ⌘,"
-          aria-label="Настройки"
+          title={tr.sidebar.settingsHint}
+          aria-label={tr.sidebar.settings}
           aria-pressed={page === "settings"}
           onClick={() => onPage("settings")}
         >
@@ -196,14 +197,14 @@ export function Search({
   }, [query, snap.threads, snap.info]);
   const move = (by: number) => found.length && setAt((at + by + found.length) % found.length);
   return (
-    <Dialog label="Найти тред" className="search" onClose={onClose}>
+    <Dialog label={tr.sidebar.findThread} className="search" onClose={onClose}>
       <label className="search-field">
         <Icon name="search" />
         <input
           autoFocus
           value={query}
-          placeholder="Название, первое сообщение или папка"
-          aria-label="Найти тред"
+          placeholder={tr.sidebar.findHint}
+          aria-label={tr.sidebar.findThread}
           onChange={(e) => {
             setQuery(e.target.value);
             setAt(0);
@@ -235,7 +236,7 @@ export function Search({
             <ThreadStatus thread={t} info={snap.info[t.id]} now={now} />
           </button>
         ))}
-        {found.length ? null : <p className="muted">Ничего не нашлось.</p>}
+        {found.length ? null : <p className="muted">{tr.sidebar.notFound}</p>}
       </div>
     </Dialog>
   );

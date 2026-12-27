@@ -1,5 +1,6 @@
 import type { EventEmitter } from "node:events";
 import { type BaseWindow, BrowserWindow, type Rectangle, type WebContentsView } from "electron";
+import { tr } from "./texts/index.js";
 
 /** Размер страницы: обычный ноутбук, чтобы сайты не показывали мобильную вёрстку. */
 export const SIZE = { width: 1280, height: 900 };
@@ -105,9 +106,7 @@ export class PageView {
 
   /** Почему команда агента сейчас не исполнится. */
   refusal(method: string, params: Params): string | null {
-    return this.byHuman && HANDS.test(method) && params.type !== "mouseReleased"
-      ? "Страницей сейчас управляет пользователь"
-      : null;
+    return this.byHuman && HANDS.test(method) && params.type !== "mouseReleased" ? tr.pages.humanHolds : null;
   }
 
   /** Нажатие агента: точка страницы → точка окна. В открытой панели сначала показываем, куда нажмём. */

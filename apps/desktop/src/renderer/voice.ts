@@ -2,6 +2,7 @@ import { addFiles } from "./attachments.js";
 import { draftOf, drafts } from "./drafts.js";
 import { ipcErrorMessage } from "./errors.js";
 import { type OpenMic, RATE } from "./mic.js";
+import { tr } from "./texts/index.js";
 
 /**
  * Диктовка (U-02, D-102): запись в окне, распознавание у демона, текст — в поле ввода, а не сразу агенту.
@@ -96,7 +97,7 @@ export class Voice {
 
   async start(key: string): Promise<void> {
     if (this.state.step !== "idle") {
-      this.d.info("Сначала закончи запись в другом чате");
+      this.d.info(tr.voice.busy);
       return;
     }
     const run = ++this.run;
@@ -136,10 +137,7 @@ export class Voice {
     if (!this.peak) {
       this.drop();
       // без доступа macOS отдаёт не ошибку, а ровно ноль
-      this.d.error(
-        "Микрофон не дал звука. Проверь доступ к нему и вход в настройках звука macOS.",
-        "permission",
-      );
+      this.d.error(tr.voice.silent, "permission");
       return;
     }
     if (seconds > LONG_S) this.set({ step: "asking", key, seconds });
@@ -175,11 +173,11 @@ export class Voice {
     }
     if (run !== this.run) return;
     if (!("text" in r)) {
-      this.set({ step: "asking", key, seconds, problem: r.problem ?? "Распознать не вышло." });
+      this.set({ step: "asking", key, seconds, problem: r.problem ?? tr.voice.failed });
       return;
     }
     this.drop();
-    if (!r.text) this.d.info("Речи не слышно");
+    if (!r.text) this.d.info(tr.voice.noSpeech);
     else this.put(key, r.text);
   }
 

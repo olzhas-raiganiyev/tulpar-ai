@@ -2,9 +2,9 @@ import { type ReactNode, useCallback, useContext, useEffect, useMemo, useReducer
 import { fileName, fullPath, isVisual, resultFiles } from "./attachments.js";
 import type { HarnessStore } from "./connection.js";
 import { FileChip, fileIconName, OpenFile, PlusMinus } from "./Files.js";
-import { plural } from "./format.js";
 import { Icon } from "./icons.js";
-import { type DiffRow, initialReview, parseDiff, reviewReducer, STATUS_LABEL, totals } from "./review.js";
+import { type DiffRow, initialReview, parseDiff, reviewReducer, totals } from "./review.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, showError } from "./ui.js";
 
 /** Изменения хода (P2-06) рядом с чатом: файлы, построчное сравнение, откат файла или всего хода. */
@@ -44,9 +44,9 @@ export function ReviewPanel({
   const sum = totals(s.files);
   const revert = async (path?: string) => {
     const ok = await confirmAction({
-      title: path ? `Откатить «${fileName(path)}»?` : "Откатить все изменения хода?",
-      text: `${path ? "Файл вернётся" : plural(s.files.length, "файл вернётся", "файла вернутся", "файлов вернутся")} к состоянию до хода. Переписка сохранится, агент узнает об откате.${s.latest ? "" : " Это не последний ход: более поздние правки этих файлов тоже пропадут."}`,
-      ok: "Откатить",
+      title: path ? tr.review.revertOne(fileName(path)) : tr.review.revertAll,
+      text: tr.review.revertText(path ? undefined : s.files.length, s.latest),
+      ok: tr.common.revert,
       danger: true,
     });
     if (!ok) return;
@@ -60,31 +60,29 @@ export function ReviewPanel({
     }
   };
   return (
-    <aside className="review" aria-label="Изменения хода">
+    <aside className="review" aria-label={tr.files.turnChanges}>
       {tabs}
       <header className="review-head">
-        <h2>Изменения хода</h2>
+        <h2>{tr.files.turnChanges}</h2>
         <PlusMinus {...sum} />
         <span className="spacer" />
         <button
           type="button"
           className="text-btn danger"
           disabled={busy || s.busy || s.files.length === 0}
-          title={busy ? "Когда агент закончит" : "Все файлы — как до хода"}
+          title={busy ? tr.review.whenDone : tr.review.allHint}
           onClick={() => void revert()}
         >
-          <Icon name="undo" size={15} /> Откатить всё
+          <Icon name="undo" size={15} /> {tr.review.all}
         </button>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={tr.common.close}>
           <Icon name="x" />
         </button>
       </header>
-      {s.status === "loading" ? <p className="review-note">Сравниваю файлы…</p> : null}
+      {s.status === "loading" ? <p className="review-note">{tr.review.loading}</p> : null}
       {s.status === "error" ? <p className="review-note error">{s.error}</p> : null}
       {s.status === "ready" && s.files.length === 0 ? (
-        <p className="review-note">
-          {s.reverted.length ? "Все изменения хода откачены." : "Файлы такие же, как до хода."}
-        </p>
+        <p className="review-note">{s.reverted.length ? tr.review.allReverted : tr.review.same}</p>
       ) : null}
       {s.files.length ? (
         <div className="review-files">
@@ -99,7 +97,7 @@ export function ReviewPanel({
             >
               <Icon name={fileIconName(f.path)} />
               <span className="review-path">{fileName(f.path)}</span>
-              <span className="muted">{STATUS_LABEL[f.status]}</span>
+              <span className="muted">{tr.files[f.status]}</span>
               <span className="spacer" />
               {isVisual(f.path) ? null : <PlusMinus additions={f.additions} deletions={f.deletions} />}
             </button>
@@ -116,10 +114,10 @@ export function ReviewPanel({
               <button
                 type="button"
                 className="text-btn"
-                title="Открыть вкладкой рядом с чатом"
+                title={tr.review.openHint}
                 onClick={() => void openFile(fullPath(file.path, cwd)).catch(showError)}
               >
-                <Icon name="eye" size={14} /> Открыть
+                <Icon name="eye" size={14} /> {tr.common.open}
               </button>
             ) : null}
             <button
@@ -128,17 +126,13 @@ export function ReviewPanel({
               disabled={busy || s.busy}
               onClick={() => void revert(file.path)}
             >
-              <Icon name="undo" size={14} /> Откатить файл
+              <Icon name="undo" size={14} /> {tr.review.file}
             </button>
           </div>
           <div className="review-diff">
             {visual || file.binary ? (
               <div className="review-note">
-                <p>
-                  {visual
-                    ? "Документ смотрят целиком, а не построчно:"
-                    : "Двоичный файл: построчного сравнения нет."}
-                </p>
+                <p>{visual ? tr.review.visual : tr.review.binary}</p>
                 {resultFiles([file], cwd).map((p) => (
                   <FileChip key={p} path={p} />
                 ))}
@@ -146,11 +140,9 @@ export function ReviewPanel({
             ) : rows.length ? (
               <DiffTable rows={rows} />
             ) : (
-              <p className="review-note">Текст не изменился.</p>
+              <p className="review-note">{tr.review.sameText}</p>
             )}
-            {file.truncated && !visual ? (
-              <p className="review-note">Файл большой, показано только начало.</p>
-            ) : null}
+            {file.truncated && !visual ? <p className="review-note">{tr.review.cut}</p> : null}
           </div>
         </>
       ) : null}

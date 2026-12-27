@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { browserBridge, onPanelEvent, type PageInfo, splitAddress } from "./browser.js";
 import { Icon, Spinner } from "./icons.js";
 import { ChatNews, LivePlace, SideButtons, SideFrame } from "./Side.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, showError, showInfo } from "./ui.js";
 
 /** Страница агента рядом с чатом (P5-06): смотреть, взять управление, вернуть, забыть всё. */
@@ -44,23 +45,23 @@ export function BrowserPanel({
   );
   const clear = async () => {
     const ok = await confirmAction({
-      title: "Очистить данные браузера?",
-      text: "Закроются страницы агента во всех чатах, пропадут входы на сайты, куки и незаконченные формы.",
-      ok: "Очистить",
+      title: tr.browser.clearTitle,
+      text: tr.browser.clearText,
+      ok: tr.browser.clearOk,
       danger: true,
     });
-    if (ok) await bridge?.clear().then(() => showInfo("Данные браузера очищены"), showError);
+    if (ok) await bridge?.clear().then(() => showInfo(tr.browser.cleared), showError);
   };
   const at = splitAddress(page?.url ?? "");
   const human = page?.human === true;
   return (
-    <SideFrame label="Браузер агента" full={full} tabs={tabs}>
+    <SideFrame label={tr.browser.label} full={full} tabs={tabs}>
       <header className="browser-head">
         <button
           type="button"
           className="icon-btn"
-          aria-label="Назад"
-          title={human ? "Назад" : "Назад — когда управляешь ты"}
+          aria-label={tr.browser.back}
+          title={human ? tr.browser.back : tr.browser.backLocked}
           disabled={!human || !page?.back}
           onClick={() => bridge?.go(chat, "back")}
         >
@@ -69,8 +70,8 @@ export function BrowserPanel({
         <button
           type="button"
           className="icon-btn"
-          aria-label="Обновить страницу"
-          title={human ? "Обновить страницу" : "Обновить — когда управляешь ты"}
+          aria-label={tr.browser.reload}
+          title={human ? tr.browser.reload : tr.browser.reloadLocked}
           disabled={!human}
           onClick={() => bridge?.go(chat, "reload")}
         >
@@ -84,18 +85,13 @@ export function BrowserPanel({
               {at.rest}
             </span>
           ) : (
-            <span className="muted">Страница не открыта</span>
+            <span className="muted">{tr.browser.noPage}</span>
           )}
         </div>
-        <button
-          type="button"
-          className="text-btn"
-          title="Входы, куки и страницы"
-          onClick={() => void clear()}
-        >
-          Очистить данные
+        <button type="button" className="text-btn" title={tr.browser.clearHint} onClick={() => void clear()}>
+          {tr.browser.clear}
         </button>
-        <SideButtons what="браузер" full={full} onFull={onFull} onClose={onClose} />
+        <SideButtons what="browser" full={full} onFull={onFull} onClose={onClose} />
       </header>
       {page ? <LivePlace id={chat} bridge={bridge} /> : <NoPage last={last} />}
       <ChatNews asking={asking} busy={busy} full={full} onChat={onChat} />
@@ -104,13 +100,11 @@ export function BrowserPanel({
           <p>
             {human ? (
               <>
-                <strong>Управляешь ты, агент ждёт.</strong> Если войдёшь на сайт, агент тоже будет в твоём
-                аккаунте, пока не очистишь данные.
+                <strong>{tr.browser.human}</strong> {tr.browser.humanText}
               </>
             ) : (
               <>
-                <strong>Управляет агент.</strong> Можно листать. Чтобы нажать или ввести пароль, возьми
-                управление.
+                <strong>{tr.browser.agent}</strong> {tr.browser.agentText}
               </>
             )}
           </p>
@@ -121,7 +115,7 @@ export function BrowserPanel({
             className={`btn ${human ? "btn-ask" : "btn-outline"}${nudged && !human ? " nudged" : ""}`}
             onClick={() => bridge?.control(chat, !human)}
           >
-            {human ? "Вернуть агенту" : "Взять управление"}
+            {human ? tr.chat.giveBack : tr.browser.take}
           </button>
         </footer>
       ) : null}
@@ -134,13 +128,8 @@ function NoPage({ last }: { last: string | undefined }) {
   return (
     <div className="browser-empty">
       <Icon name="globe" size={28} width={1.1} />
-      <p>Здесь появится страница, когда агент откроет сайт.</p>
-      {at ? (
-        <p className="muted">
-          Последняя: {at.host}
-          {at.rest}
-        </p>
-      ) : null}
+      <p>{tr.browser.empty}</p>
+      {at ? <p className="muted">{tr.browser.last(at.host + at.rest)}</p> : null}
     </div>
   );
 }

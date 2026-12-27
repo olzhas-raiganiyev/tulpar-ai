@@ -1,6 +1,7 @@
 import { cpSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { APP_NAME } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /** Так приложение называлось до D-089. */
 const OLD_NAME = "Local Harness";
@@ -21,6 +22,6 @@ export function keepSettings(appData: string, userData: string): void {
     cpSync(from, to, { recursive: true });
   } catch (e) {
     // без старых настроек приложение тоже работает
-    console.warn("настройки окна не перенесены:", e);
+    console.warn(tr.log.settingsLost, e);
   }
 }

@@ -5,19 +5,15 @@ import { EFFORTS, modelName } from "./format.js";
 import { Spinner } from "./icons.js";
 import { type LogStart, LogView } from "./LogView.js";
 import { chooseModel, modelHint } from "./ModelMenu.js";
-import { FORMS, personExample } from "./person.js";
+import { personExample, personForms } from "./person.js";
 import { savedEffort, saveEffort } from "./prefs.js";
+import { tr } from "./texts/index.js";
 import { applyTheme, savedTheme, type Theme } from "./theme.js";
-import { Switch, showError } from "./ui.js";
+import { Switch, showError, WithCode } from "./ui.js";
 
 export type SettingsTab = "general" | "model" | "look" | "log";
 
-const TABS: { key: SettingsTab; label: string }[] = [
-  { key: "general", label: "Общее" },
-  { key: "model", label: "Модель" },
-  { key: "look", label: "Внешний вид" },
-  { key: "log", label: "Журнал" },
-];
+const TABS: SettingsTab[] = ["general", "model", "look", "log"];
 
 /** Настройки (U-06, P7-01): шестерёнка внизу слева или ⌘,. Всё действует сразу, кнопки «Сохранить» нет. */
 export function Settings({
@@ -37,19 +33,13 @@ export function Settings({
   onOpen: (threadId: string) => void;
 }) {
   return (
-    <section className="settings" aria-label="Настройки">
+    <section className="settings" aria-label={tr.settings.title}>
       <header className="settings-head">
-        <h1>Настройки</h1>
-        <div className="segments" role="tablist" aria-label="Разделы настроек">
+        <h1>{tr.settings.title}</h1>
+        <div className="segments" role="tablist" aria-label={tr.settings.tabs}>
           {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.key}
-              onClick={() => onTab(t.key)}
-            >
-              {t.label}
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}>
+              {tr.settings[t]}
             </button>
           ))}
         </div>
@@ -85,20 +75,16 @@ function General({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
           save={(person) => void store.saveSettings({ person }).then(set, showError)}
         />
       ) : null}
-      {settings && learn === undefined ? <p className="muted">Память выключена в config.json.</p> : null}
+      {settings && learn === undefined ? <p className="muted">{tr.common.memoryOff}</p> : null}
       {learn !== undefined ? (
         <div className="setting-row">
           <div>
-            <h2>Запоминать из чатов</h2>
-            <p className="muted">
-              Когда модель свободна, агент перечитывает законченные чаты и записывает в память, что пригодится
-              потом. Записи видно на странице «Память», каждую можно отменить. Чаты, которые прошли без
-              разбора, он прочитает, когда включишь снова.
-            </p>
+            <h2>{tr.settings.learn}</h2>
+            <p className="muted">{tr.settings.learnAbout}</p>
           </div>
           <Switch
             on={learn}
-            label="Запоминать из чатов"
+            label={tr.settings.learn}
             toggle={() => void store.saveSettings({ learn: !learn }).then(set, showError)}
           />
         </div>
@@ -134,14 +120,14 @@ function PersonFields({ start, save }: { start: Person; save: (p: Person) => voi
     <>
       <div className="setting">
         <label className="setting-label" htmlFor="person-name">
-          Как к вам обращаться
+          {tr.settings.name}
         </label>
         <input
           id="person-name"
           className="setting-input"
           value={person.name ?? ""}
           maxLength={60}
-          placeholder="Имя, никнейм или что угодно ещё"
+          placeholder={tr.settings.nameHint}
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => change({ ...person, name: e.target.value }, SAVE_AFTER)}
@@ -150,9 +136,9 @@ function PersonFields({ start, save }: { start: Person; save: (p: Person) => voi
         />
       </div>
       <fieldset className="setting">
-        <legend>На «ты» или на «вы»</legend>
+        <legend>{tr.settings.form}</legend>
         <div className="choices">
-          {FORMS.map((f) => (
+          {personForms().map((f) => (
             <label key={f.label}>
               <input
                 type="radio"
@@ -165,7 +151,7 @@ function PersonFields({ start, save }: { start: Person; save: (p: Person) => voi
           ))}
         </div>
         <p className="muted setting-about" aria-live="polite">
-          Например: «{personExample(person)}» Действует со следующего сообщения, в открытых чатах тоже.
+          {tr.settings.example(personExample(person))}
         </p>
       </fieldset>
     </>
@@ -185,12 +171,8 @@ function ModelTab({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
   return (
     <div className="settings-body">
       <fieldset className="setting" disabled={!online || busy || Boolean(models?.loading)}>
-        <legend>Модель</legend>
-        <p className="muted setting-about">
-          {busy
-            ? "Агент сейчас работает. Сменить модель можно, когда он закончит."
-            : "Одна на все чаты. Если выбрать незагруженную, LM Studio выгрузит нынешнюю."}
-        </p>
+        <legend>{tr.settings.model}</legend>
+        <p className="muted setting-about">{busy ? tr.settings.modelBusy : tr.settings.modelAbout}</p>
         {(models?.models ?? []).map((m) => (
           <label key={m.key} className="choice">
             <input
@@ -203,7 +185,7 @@ function ModelTab({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
             <span className="muted">
               {models?.loading === m.key ? (
                 <>
-                  <Spinner /> загружается…
+                  <Spinner /> {tr.common.modelLoading}
                 </>
               ) : (
                 modelHint(m)
@@ -211,14 +193,12 @@ function ModelTab({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
             </span>
           </label>
         ))}
-        {models && !models.models.length ? <p className="muted">LM Studio не отвечает.</p> : null}
+        {models && !models.models.length ? <p className="muted">{tr.settings.noServer}</p> : null}
       </fieldset>
       {model && model.efforts.length > 1 ? (
         <fieldset className="setting">
-          <legend>Рассуждения в новых чатах</legend>
-          <p className="muted setting-about">
-            Сколько модель думает перед ответом. В каждом чате это можно поменять отдельно.
-          </p>
+          <legend>{tr.settings.effort}</legend>
+          <p className="muted setting-about">{tr.settings.effortAbout}</p>
           {model.efforts.map((e) => (
             <label key={e} className="choice">
               <input
@@ -238,18 +218,17 @@ function ModelTab({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
       ) : null}
       {settings?.server ? (
         <p className="muted setting-about">
-          Сервер моделей: <code>{settings.server}</code>. Адрес задаёт поле <code>baseUrl</code> в файле{" "}
-          <code>~/.harness/config.json</code>, новый начнёт действовать после перезагрузки Mac.
+          <WithCode text={tr.settings.server(settings.server)} />
         </p>
       ) : null}
     </div>
   );
 }
 
-const THEMES: { key: Theme; label: string }[] = [
-  { key: "system", label: "Как в системе" },
-  { key: "light", label: "Светлая" },
-  { key: "dark", label: "Тёмная" },
+const themes = (): { key: Theme; label: string }[] => [
+  { key: "system", label: tr.settings.themeSystem },
+  { key: "light", label: tr.settings.themeLight },
+  { key: "dark", label: tr.settings.themeDark },
 ];
 
 function Look() {
@@ -257,9 +236,9 @@ function Look() {
   return (
     <div className="settings-body">
       <fieldset className="setting">
-        <legend>Тема окна</legend>
+        <legend>{tr.settings.theme}</legend>
         <div className="themes">
-          {THEMES.map((t) => (
+          {themes().map((t) => (
             <label key={t.key} className="theme">
               <input
                 type="radio"

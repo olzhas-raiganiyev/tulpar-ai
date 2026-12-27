@@ -1,25 +1,26 @@
 import type { Item } from "@harness/protocol";
 import { useMemo, useState } from "react";
 import { FileChip, PlusMinus } from "./Files.js";
-import { duration, plural } from "./format.js";
+import { duration } from "./format.js";
 import { Icon, Spinner } from "./icons.js";
 import { lostIn, lostTitle } from "./lost.js";
 import { Markdown } from "./Markdown.js";
 import { DiffTable } from "./ReviewPanel.js";
 import { parseDiff } from "./review.js";
 import { hintTitle } from "./skills.js";
-import { DECISION_LABEL, itemText } from "./state.js";
+import { itemText } from "./state.js";
 import {
   councilAnswers,
   councilProgress,
   describeStep,
   plainAddress,
   planSteps,
-  siteCard,
+  siteWish,
   stepOutput,
   toolArgs,
 } from "./steps.js";
 import { taskView } from "./task.js";
+import { tr } from "./texts/index.js";
 import { type Block, diffPreview, toolCount, type WorkEntry } from "./timeline.js";
 
 type Work = Extract<Block, { type: "work" }>;
@@ -33,8 +34,8 @@ export function WorkBlock({ block }: { block: Work }) {
   // прочитанные инструкции и ответы на запросы прятать под одну строку незачем
   if (!steps && !block.entries.some((e) => e.kind === "reasoning")) return <Steps entries={block.entries} />;
   const failed = block.entries.filter((e) => e.kind === "tool" && e.item.status === "failed").length;
-  const time = block.ms >= 1000 ? ` ${duration(block.ms)}` : "";
-  const label = steps ? `Работал${time} · ${plural(steps, "шаг", "шага", "шагов")}` : `Думал${time}`;
+  const time = block.ms >= 1000 ? duration(block.ms) : "";
+  const label = steps ? tr.work.worked(time, steps) : tr.work.thought(time);
   return (
     <div className="work">
       <button type="button" className="work-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -42,9 +43,7 @@ export function WorkBlock({ block }: { block: Work }) {
           <Icon name="check" size={15} width={1.7} />
         </span>
         {label}
-        {failed ? (
-          <span className="muted"> · {plural(failed, "не вышел", "не вышли", "не вышли")}</span>
-        ) : null}
+        {failed ? <span className="muted"> · {tr.work.failed(failed)}</span> : null}
         <Icon name="chev" size={13} />
       </button>
       {open ? <Steps entries={block.entries} /> : null}
@@ -139,11 +138,11 @@ function StepDetails({ item, output }: { item: ToolEntry["item"]; output: string
   return (
     <>
       {input ? <pre className="step-input">{input}</pre> : null}
-      {item.repaired ? <p className="muted">Вызов восстановлен из текста ответа.</p> : null}
+      {item.repaired ? <p className="muted">{tr.work.repaired}</p> : null}
       {out ? <pre>{out}</pre> : null}
-      {!out && !input ? <p className="muted">Подробностей нет.</p> : null}
+      {!out && !input ? <p className="muted">{tr.work.noDetails}</p> : null}
       {item.images?.length ? (
-        <section className="file-chips" aria-label="Что увидела модель">
+        <section className="file-chips" aria-label={tr.work.seen}>
           {item.images.map((im, k) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: картинки готового вызова не меняются
             <FileChip key={k} path={im.file} name={`${im.width}×${im.height}`} />
@@ -167,16 +166,16 @@ function OtherStep({ entry }: { entry: Exclude<WorkEntry, { kind: "tool" }> }) {
           </span>
           <span className="step-verb">
             {i.decision === "accept" && i.action.chat
-              ? "Разрешено до конца чата"
+              ? tr.decisions.chat
               : i.decision
-                ? DECISION_LABEL[i.decision]
+                ? tr.decisions[i.decision]
                 : ""}
           </span>
           <span className="step-target">
             {i.action.kind === "network"
               ? plainAddress(i.action.detail ?? "")
               : i.action.kind === "site"
-                ? siteCard(i.action).title.replace(/^Агент хочет /, "")
+                ? siteWish(i.action)
                 : (i.action.detail ?? i.action.summary)}
           </span>
         </div>
@@ -191,7 +190,7 @@ function OtherStep({ entry }: { entry: Exclude<WorkEntry, { kind: "tool" }> }) {
           {thinking && !entry.iv.done ? <Spinner /> : <Icon name={thinking ? "eye" : "book"} size={15} />}
         </span>
         <span className="step-verb">
-          {thinking ? (entry.iv.done ? "Подумал" : "Думает") : contextLabel(i)}
+          {thinking ? (entry.iv.done ? tr.work.didThink : tr.work.thinking) : contextLabel(i)}
         </span>
         <span className="step-target">{thinking ? text.trim().split("\n").at(-1) : ""}</span>
       </button>
@@ -208,11 +207,11 @@ function contextLabel(i: Item): string {
   if (i.type === "nudge") return hintTitle(i.text);
   if (i.type !== "instructions") return "";
   if (i.kind === "snapshot")
-    return `Прочитал инструкции: ${i.files.map((f) => f.path.split("/").at(-1)).join(", ")}`;
-  if (i.text.startsWith("[Обращение к пользователю")) return "Учёл, как к тебе обращаться";
-  return /^\[(Память обновилась|Навыки обновились)\]/.test(i.text)
-    ? "Учёл новое в памяти и навыках"
-    : "Учёл новые инструкции проекта";
+    return tr.work.readRules(i.files.map((f) => f.path.split("/").at(-1)).join(", "));
+  // не надпись: заголовки ядра
+  if (i.text.startsWith("[Обращение к пользователю")) return tr.work.newPerson;
+  // не надпись: заголовки ядра
+  return /^\[(Память обновилась|Навыки обновились)\]/.test(i.text) ? tr.work.newMemory : tr.work.newRules;
 }
 
 function PlanList({ item }: { item: ToolEntry["item"] }) {
@@ -243,11 +242,11 @@ function PlanList({ item }: { item: ToolEntry["item"] }) {
 export function PlanCard({ item }: { item: ToolEntry["item"] }) {
   const steps = planSteps(item);
   return (
-    <section className="plan" aria-label="План">
+    <section className="plan" aria-label={tr.work.plan}>
       <header>
-        <h3>План</h3>
+        <h3>{tr.work.plan}</h3>
         <span className="muted">
-          {steps.filter((s) => s.status === "completed").length} из {steps.length}
+          {tr.work.planDone(steps.filter((s) => s.status === "completed").length, steps.length)}
         </span>
       </header>
       <PlanList item={item} />

@@ -28,6 +28,7 @@ import {
   textWidth,
   toTsv,
 } from "./sheet.js";
+import { tr } from "./texts/index.js";
 import { copyText } from "./ui.js";
 
 /** Поиск внутри вкладки: сколько нашлось и показать совпадение по номеру (с 1). */
@@ -263,13 +264,13 @@ export function SheetView({
           {single || merged ? name : `${name}:${cellName(area.r2, area.c2)}`}
         </span>
         <output className={lead?.formula ? "sheet-value mono" : "sheet-value"} aria-live="polite">
-          {single || merged ? content(lead) : `${(area.r2 - area.r + 1) * (area.c2 - area.c + 1)} ячеек`}
+          {single || merged ? content(lead) : tr.sheet.cells((area.r2 - area.r + 1) * (area.c2 - area.c + 1))}
         </output>
         <button
           type="button"
           className="icon-btn"
-          aria-label="Скопировать выделенное"
-          title="Скопировать выделенное — ⌘C"
+          aria-label={tr.sheet.copy}
+          title={tr.sheet.copyHint}
           onClick={() => copyText(copied.current())}
         >
           <Icon name="copy" size={14} />
@@ -281,7 +282,7 @@ export function SheetView({
         className="sheet-grid"
         ref={box}
         role="grid"
-        aria-label={`Лист «${sheet.name}»`}
+        aria-label={tr.sheet.label(sheet.name)}
         aria-rowcount={sheet.rows}
         aria-colcount={sheet.columns}
         tabIndex={0}
@@ -314,11 +315,11 @@ export function SheetView({
             </div>
           </div>
         ) : (
-          <p className="doc-note">Лист пустой.</p>
+          <p className="doc-note">{tr.sheet.empty}</p>
         )}
       </div>
       {sheets.length > 1 ? (
-        <div className="sheet-tabs" role="tablist" aria-label="Листы">
+        <div className="sheet-tabs" role="tablist" aria-label={tr.sheet.sheets}>
           {sheets.map((s, i) => (
             <button
               key={s.name}
@@ -326,7 +327,7 @@ export function SheetView({
               role="tab"
               aria-selected={i === index}
               className={s.hidden ? "sheet-tab hidden-sheet" : "sheet-tab"}
-              title={s.hidden ? `${s.name} — в книге этот лист скрыт` : s.name}
+              title={s.hidden ? tr.sheet.hidden(s.name) : s.name}
               onClick={() => choose(i)}
             >
               {s.name}

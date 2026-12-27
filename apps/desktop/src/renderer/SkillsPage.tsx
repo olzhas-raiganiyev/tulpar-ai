@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { HarnessStore } from "./connection.js";
-import { plural } from "./format.js";
 import { Icon } from "./icons.js";
-import { COUNCIL, type SkillView, skillGroups, skillTitle } from "./skills.js";
+import { type SkillView, skillGroups, skillTitle } from "./skills.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, Switch, showError } from "./ui.js";
 
 type State = Awaited<ReturnType<HarnessStore["skillsState"]>>;
@@ -37,26 +37,22 @@ export function SkillsPage({ store }: { store: HarnessStore }) {
   };
   const remove = async (name: string, text: string) => {
     const ok = await confirmAction({
-      title: `Удалить навык ${name}?`,
-      text: "Сам агент его больше не запишет. Вернуть можно на странице «Память», в списке «Что агент запомнил».",
-      ok: "Удалить",
+      title: tr.skills.removeTitle(name),
+      text: tr.skills.removeText,
+      ok: tr.common.remove,
       danger: true,
     });
     if (ok) await act(() => store.saveSkill(name, "", text));
   };
   const archived = state?.archived ?? [];
   return (
-    <section className="page" aria-label="Навыки">
+    <section className="page" aria-label={tr.skills.title}>
       <div className="page-body">
-        <h1>Навыки</h1>
-        <p className="page-lead">
-          Навык — готовый порядок действий для одного вида работы. Включённые агент видит и открывает сам,
-          когда они подходят к задаче. Чем короче список, тем вернее он выбирает: включай под задачу, лишнее
-          выключай. Действует со следующего сообщения, в открытых чатах тоже.
-        </p>
+        <h1>{tr.skills.title}</h1>
+        <p className="page-lead">{tr.skills.about}</p>
         {error ? <p className="error">{error}</p> : null}
-        {!state && !error ? <p className="muted">Загружаю…</p> : null}
-        {state && !state.enabled ? <p className="muted">Навыки выключены в config.json.</p> : null}
+        {!state && !error ? <p className="muted">{tr.common.loading}</p> : null}
+        {state && !state.enabled ? <p className="muted">{tr.skills.off}</p> : null}
         {skillGroups(state?.skills ?? []).map((g) => (
           <section key={g.title} className="rows">
             <h2>{g.title}</h2>
@@ -74,13 +70,13 @@ export function SkillsPage({ store }: { store: HarnessStore }) {
               <div className={`skill-row${state?.council ? "" : " off"}`}>
                 <div className="skill">
                   <div className="skill-line">
-                    <span className="skill-name">{COUNCIL.title}</span>
-                    <span className="skill-about">{COUNCIL.about}</span>
+                    <span className="skill-name">{tr.skills.council.title}</span>
+                    <span className="skill-about">{tr.skills.council.about}</span>
                   </div>
                 </div>
                 <Switch
                   on={state?.council === true}
-                  label={COUNCIL.title}
+                  label={tr.skills.council.title}
                   toggle={() => void act(() => store.enableCouncil(!state?.council))}
                 />
               </div>
@@ -89,10 +85,8 @@ export function SkillsPage({ store }: { store: HarnessStore }) {
         ))}
         {archived.length ? (
           <section className="rows">
-            <h2>В архиве</h2>
-            <p className="muted rows-about">
-              Их месяц не открывали. Понадобится такая работа — агент вернёт навык сам.
-            </p>
+            <h2>{tr.skills.archive}</h2>
+            <p className="muted rows-about">{tr.skills.archiveAbout}</p>
             {archived.map((s) => (
               <div key={s.change} className="skill-archived">
                 <span className="skill-name">{s.name}</span>
@@ -102,7 +96,7 @@ export function SkillsPage({ store }: { store: HarnessStore }) {
                   className="text-btn"
                   onClick={() => void act(() => store.undoMemory(s.change))}
                 >
-                  <Icon name="undo" size={14} /> Вернуть
+                  <Icon name="undo" size={14} /> {tr.common.restore}
                 </button>
               </div>
             ))}
@@ -131,14 +125,12 @@ function SkillRow({
         <summary>
           <span className="skill-name">{title}</span>
           <span className="skill-about">{about}</span>
-          {s.idleDays ? (
-            <span className="muted">не нужен {plural(s.idleDays, "день", "дня", "дней")}</span>
-          ) : null}
+          {s.idleDays ? <span className="muted">{tr.skills.idle(s.idleDays)}</span> : null}
         </summary>
         <p className="muted path">{s.path}</p>
         <SkillBody body={s.body} text={s.text} save={save} remove={remove} />
       </details>
-      <Switch on={s.on} label={`Навык «${title}»`} toggle={toggle} />
+      <Switch on={s.on} label={tr.skills.label(title)} toggle={toggle} />
     </div>
   );
 }
@@ -165,7 +157,7 @@ function SkillBody({
           value={draft.text}
           onChange={(e) => setDraft({ ...draft, text: e.target.value })}
           rows={Math.min(24, draft.text.split("\n").length + 2)}
-          aria-label="Текст навыка"
+          aria-label={tr.skills.body}
         />
         <div className="memory-actions">
           <button
@@ -174,10 +166,10 @@ function SkillBody({
             disabled={!draft.text.trim()}
             onClick={() => void save(draft.text, draft.base).then((ok) => ok && setDraft(null))}
           >
-            Сохранить
+            {tr.common.save}
           </button>
           <button type="button" className="btn btn-quiet" onClick={() => setDraft(null)}>
-            Отмена
+            {tr.common.cancel}
           </button>
         </div>
       </div>
@@ -188,10 +180,10 @@ function SkillBody({
       {text !== undefined ? (
         <div className="memory-actions">
           <button type="button" className="text-btn" onClick={() => setDraft({ text, base: text })}>
-            Править
+            {tr.common.edit}
           </button>
           <button type="button" className="text-btn" onClick={remove}>
-            Удалить
+            {tr.common.remove}
           </button>
         </div>
       ) : null}

@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Icon } from "./icons.js";
+import { tr } from "./texts/index.js";
 
 /** Общие части окна: меню, подтверждения и сообщения вместо системных window.confirm/alert. */
 
@@ -78,7 +79,7 @@ export const showInfo = (text: string) => toast(text, "info", 4000);
 /** Новость, на которую можно перейти: висит дольше обычной. */
 export const showNews = (text: string, action?: ToastAction) => toast(text, "info", 12_000, action);
 export const copyText = (text: string) =>
-  void navigator.clipboard.writeText(text).then(() => showInfo("Скопировано"), showError);
+  void navigator.clipboard.writeText(text).then(() => showInfo(tr.common.copied), showError);
 
 /** Поле растёт вместе с текстом. */
 export function useAutoHeight(area: RefObject<HTMLTextAreaElement | null>, text: string): void {
@@ -108,7 +109,7 @@ export function Overlays() {
           {c.text ? <p>{c.text}</p> : null}
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={() => c.answer(false)}>
-              Отмена
+              {tr.common.cancel}
             </button>
             <button
               type="button"
@@ -136,7 +137,12 @@ export function Overlays() {
                 {t.action.label}
               </button>
             ) : null}
-            <button type="button" className="icon-btn" aria-label="Закрыть" onClick={() => closeToast(t.id)}>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={tr.common.close}
+              onClick={() => closeToast(t.id)}
+            >
               <Icon name="x" size={14} />
             </button>
           </div>
@@ -189,7 +195,7 @@ export function Switch({ on, label, toggle }: { on: boolean; label: string; togg
       className="switch"
       aria-checked={on}
       aria-label={label}
-      title={on ? "Выключить" : "Включить"}
+      title={on ? tr.common.turnOff : tr.common.turnOn}
       onClick={toggle}
     />
   );
@@ -317,4 +323,10 @@ export function useNow(active: boolean, every = 1000): number {
     return () => clearInterval(t);
   }, [active, every]);
   return now;
+}
+
+/** Надпись, где слова в `обратных кавычках` — моноширинные. */
+export function WithCode({ text }: { text: string }) {
+  // biome-ignore lint/suspicious/noArrayIndexKey: куски одной строки не переставляются
+  return text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 }

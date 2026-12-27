@@ -24,6 +24,7 @@ import { Markdown } from "./Markdown.js";
 import { type Finder, SheetView } from "./SheetView.js";
 import { LivePlace, SideButtons, SideFrame } from "./Side.js";
 import { fromCsv, fromWorkbook, type Sheet } from "./sheet.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, copyText, Menu, showError } from "./ui.js";
 
 /** Где стояла прокрутка текста: вкладку переключили и вернулись. */
@@ -63,11 +64,11 @@ export function DocPanel({
   const [ready, setReady] = useState(0);
   const onReady = useCallback(() => setReady((n) => n + 1), []);
   const toggle = excel
-    ? ["Страницы", "Таблица"]
+    ? [tr.doc.pages, tr.doc.table]
     : csv
-      ? ["Текст", "Таблица"]
+      ? [tr.doc.text, tr.doc.table]
       : hasCode
-        ? ["Код", "Вид"]
+        ? [tr.doc.code, tr.doc.view]
         : null;
   const stopFinding = useCallback(() => setFinding(false), []);
   useEffect(() => {
@@ -87,9 +88,9 @@ export function DocPanel({
         // страница может попросить открыть ссылку и сама: в адресе уехало бы то, что она прочитала
         if (e.type === "link" && !document.querySelector("dialog[open]"))
           void confirmAction({
-            title: "Открыть ссылку в браузере?",
+            title: tr.doc.linkTitle,
             text: e.url.length > 400 ? `${e.url.slice(0, 400)}…` : e.url,
-            ok: "Открыть",
+            ok: tr.common.open,
           }).then((ok) => ok && window.open(e.url));
       }),
     [doc.id],
@@ -99,17 +100,17 @@ export function DocPanel({
       ? [
           {
             key: "outside",
-            label: "Открыть в программе",
+            label: tr.doc.outside,
             onSelect: () => void bridge?.outside(doc.id).then((e) => e && showError(e), showError),
           },
         ]
       : []),
-    { key: "reveal", label: "Показать в Finder", onSelect: () => bridge?.reveal(doc.id) },
-    { key: "path", label: "Скопировать путь", onSelect: () => copyText(doc.path) },
-    ...(live ? [{ key: "reload", label: "Обновить", onSelect: () => bridge?.reload(doc.id) }] : []),
+    { key: "reveal", label: tr.doc.reveal, onSelect: () => bridge?.reveal(doc.id) },
+    { key: "path", label: tr.doc.path, onSelect: () => copyText(doc.path) },
+    ...(live ? [{ key: "reload", label: tr.doc.reload, onSelect: () => bridge?.reload(doc.id) }] : []),
   ];
   return (
-    <SideFrame label={`Документ ${doc.name}`} full={full} tabs={tabs}>
+    <SideFrame label={tr.doc.label(doc.name)} full={full} tabs={tabs}>
       <header className="browser-head">
         <div className="browser-url" title={doc.path}>
           <Icon name={fileIconName(doc.path)} size={14} />
@@ -122,13 +123,7 @@ export function DocPanel({
             type="button"
             className="text-btn"
             title={
-              excel
-                ? doc.code
-                  ? "Вернуться к таблице"
-                  : "Как на печати, вместе с диаграммами"
-                : doc.code
-                  ? "Показать, как выглядит"
-                  : "Показать текст файла"
+              excel ? (doc.code ? tr.doc.toTable : tr.doc.toPages) : doc.code ? tr.doc.toView : tr.doc.toText
             }
             onClick={() => changeDocs({ type: "code", id: doc.id, on: !doc.code })}
           >
@@ -139,18 +134,18 @@ export function DocPanel({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Найти в документе"
-            title="Найти в документе — ⌘F"
+            aria-label={tr.doc.find}
+            title={tr.doc.findHint}
             aria-pressed={finding}
             onClick={() => setFinding(!finding)}
           >
             <Icon name="search" />
           </button>
         ) : null}
-        <Menu className="icon-btn" label="Что сделать с файлом" title="Ещё" align="right" items={items}>
+        <Menu className="icon-btn" label={tr.doc.actions} title={tr.doc.more} align="right" items={items}>
           <Icon name="more" />
         </Menu>
-        <SideButtons what="документ" full={full} onFull={onFull} onClose={onClose} />
+        <SideButtons what="document" full={full} onFull={onFull} onClose={onClose} />
       </header>
       {finding ? (
         <FindBar
@@ -164,7 +159,7 @@ export function DocPanel({
       ) : null}
       {news}
       {doc.gone ? (
-        <p className="doc-bar">Файла больше нет на месте: его удалили или перенесли.</p>
+        <p className="doc-bar">{tr.doc.gone}</p>
       ) : doc.kind === "html" && !doc.code ? (
         <NetBar doc={doc} />
       ) : null}
@@ -196,9 +191,9 @@ function NetBar({ doc }: { doc: Doc }) {
   if (doc.online)
     return (
       <p className="doc-bar">
-        Этой странице открыт интернет.
+        {tr.doc.online}
         <button type="button" className="text-btn strong" onClick={() => set(false)}>
-          Закрыть
+          {tr.common.close}
         </button>
       </p>
     );
@@ -206,12 +201,9 @@ function NetBar({ doc }: { doc: Doc }) {
   if (!first) return null;
   return (
     <p className="doc-bar">
-      <span title={doc.asked.join("\n")}>
-        Часть страницы — из интернета ({first}
-        {rest.length ? ` и ещё ${rest.length}` : ""}). Он закрыт.
-      </span>
+      <span title={doc.asked.join("\n")}>{tr.doc.offline(first, rest.length)}</span>
       <button type="button" className="text-btn strong" onClick={() => set(true)}>
-        Разрешить
+        {tr.doc.allow}
       </button>
     </p>
   );
@@ -240,17 +232,14 @@ function usePages(doc: Doc, on: boolean): DocProblem | null | undefined {
 function Waiting() {
   return (
     <p className="doc-note doc-waiting" role="status">
-      <Spinner /> Готовлю просмотр…
+      <Spinner /> {tr.doc.preparing}
     </p>
   );
 }
 
 const NEED = {
-  libreoffice: {
-    text: "Он бесплатный. Поставить можно командой в терминале:",
-    command: "brew install --cask libreoffice",
-  },
-  docs: { text: "Поставить их можно командой в терминале:", command: "harness docs install" },
+  libreoffice: { text: () => tr.doc.needOffice, command: "brew install --cask libreoffice" },
+  docs: { text: () => tr.doc.needDocs, command: "harness docs install" },
 };
 
 /** Показать здесь не получилось: чего не хватает и чем открыть. */
@@ -261,21 +250,21 @@ function Problem({ doc, problem, need }: { doc: Doc } & DocProblem) {
       <p>{problem}</p>
       {how ? (
         <>
-          <p className="muted">{how.text}</p>
+          <p className="muted">{how.text()}</p>
           <button
             type="button"
             className="doc-command"
-            title="Скопировать"
+            title={tr.common.copy}
             onClick={() => copyText(how.command)}
           >
             <code>{how.command}</code>
             <Icon name="copy" size={14} />
           </button>
-          <p className="muted">Потом закрой вкладку и открой файл снова.</p>
+          <p className="muted">{tr.doc.thenReopen}</p>
         </>
       ) : null}
       <button type="button" className="text-btn strong" onClick={() => void openPreview(doc.path)}>
-        Открыть в просмотре macOS
+        {tr.doc.openPreview}
       </button>
     </div>
   );
@@ -302,14 +291,14 @@ function TableView({
       const bridge = docsBridge();
       if (csv) {
         const t = await bridge?.text(doc.id);
-        if (!t) return { problem: "Это не текст: показать таблицу нельзя." };
+        if (!t) return { problem: tr.doc.notTable };
         const sheet = fromCsv(t.text, doc.name, /\.tsv$/i.test(doc.path));
         return { sheets: [sheet], active: 0, charts: 0, stale: false, cut: t.cut || sheet.cut };
       }
       const book = await bridge?.table(doc.id);
-      if (!book || "problem" in book) return book ?? { problem: "Нет связи с приложением." };
+      if (!book || "problem" in book) return book ?? { problem: tr.doc.noApp };
       const sheets = fromWorkbook(book);
-      if (!sheets.length) return { problem: "В книге нет листов с ячейками." };
+      if (!sheets.length) return { problem: tr.doc.noSheets };
       return { ...book, sheets, cut: sheets.some((s) => s.cut) };
     };
     read().then(
@@ -330,20 +319,18 @@ function TableView({
     <>
       {got.charts ? (
         <p className="doc-bar">
-          В книге есть диаграммы, в таблице их не видно.
+          {tr.doc.charts}
           <button
             type="button"
             className="text-btn strong"
             onClick={() => changeDocs({ type: "code", id: doc.id, on: true })}
           >
-            Показать страницами
+            {tr.doc.showPages}
           </button>
         </p>
       ) : null}
-      {got.stale ? (
-        <p className="doc-bar">У части формул нет сохранённых значений: их посчитает Excel.</p>
-      ) : null}
-      {got.cut ? <p className="doc-bar">Таблица большая, показано только начало.</p> : null}
+      {got.stale ? <p className="doc-bar">{tr.doc.stale}</p> : null}
+      {got.cut ? <p className="doc-bar">{tr.doc.tableCut}</p> : null}
     </>
   );
   return <SheetView id={doc.id} sheets={got.sheets} first={got.active} notes={notes} finder={finder} />;
@@ -388,10 +375,10 @@ function TextView({
     return () => void scrolls.set(key, el.scrollTop);
   }, [ready, doc.id, doc.code, body]);
   if (got === undefined) return null;
-  if (got === null) return <p className="doc-note">Это не текст: показать содержимое нельзя.</p>;
+  if (got === null) return <p className="doc-note">{tr.doc.notText}</p>;
   const cut =
     got.cut || (doc.kind === "table" && got.text.length > 1024 ** 2) ? (
-      <p className="doc-note">Файл большой, показано только начало.</p>
+      <p className="doc-note">{tr.doc.cut}</p>
     ) : null;
   if (doc.kind === "markdown" && !doc.code)
     return (
@@ -429,18 +416,13 @@ function Media({ doc }: { doc: Doc }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: файл поправили — пробуем снова
   useEffect(() => setBad(false), [src]);
   const fail = () => setBad(true);
-  if (bad)
-    return (
-      <p className="doc-note">
-        Показать не получилось: файл повреждён или записан в незнакомом виде. Можно открыть его в программе.
-      </p>
-    );
+  if (bad) return <p className="doc-note">{tr.doc.broken}</p>;
   if (doc.kind === "image")
     return (
       <button
         type="button"
         className={real ? "doc-picture real" : "doc-picture"}
-        title={real ? "Вписать в панель" : "Показать в полном размере"}
+        title={real ? tr.doc.fit : tr.doc.realSize}
         onClick={() => setReal(!real)}
       >
         <img src={src} alt={doc.name} onError={fail} />
@@ -549,18 +531,22 @@ function FindBar({
       <input
         ref={input}
         value={text}
-        placeholder="Найти в документе"
-        aria-label="Найти в документе"
+        placeholder={tr.doc.find}
+        aria-label={tr.doc.find}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKey}
       />
       <span className="muted" role="status">
-        {!text || (!live && text !== done) ? "" : at.count ? `${at.now} из ${at.count}` : "Не нашлось"}
+        {!text || (!live && text !== done)
+          ? ""
+          : at.count
+            ? tr.doc.foundAt(at.now, at.count)
+            : tr.doc.notFound}
       </span>
       <button
         type="button"
         className="icon-btn"
-        aria-label="Предыдущее"
+        aria-label={tr.doc.previous}
         disabled={!at.count}
         onClick={() => go(-1)}
       >
@@ -569,13 +555,13 @@ function FindBar({
       <button
         type="button"
         className="icon-btn"
-        aria-label="Следующее"
+        aria-label={tr.doc.next}
         disabled={!at.count}
         onClick={() => go(1)}
       >
         <Icon name="down" size={14} />
       </button>
-      <button type="button" className="icon-btn" aria-label="Закончить поиск" onClick={onClose}>
+      <button type="button" className="icon-btn" aria-label={tr.doc.stopFind} onClick={onClose}>
         <Icon name="x" size={14} />
       </button>
     </search>

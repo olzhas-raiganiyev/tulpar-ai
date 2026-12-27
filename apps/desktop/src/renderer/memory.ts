@@ -1,5 +1,5 @@
-import type { Item, LearnState, MemoryLogEntry } from "@harness/protocol";
-import { plural } from "./format.js";
+import { type Item, type LearnState, locale, type MemoryLogEntry, num } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /** Модель страницы «Память» и карточек «Запомнил» (P3-07) — без React. */
 
@@ -25,27 +25,18 @@ export function memoryCard(item: ToolCall): MemoryCardView | null {
   }
   const s = (k: string) => (typeof a[k] === "string" ? (a[k] as string).trim() : "");
   if (item.tool === "memory") {
-    const title = { add: "Запомнил", replace: "Обновил в памяти", remove: "Забыл" }[s("action")];
+    const title = { add: tr.memory.cardAdd, replace: tr.memory.cardReplace, remove: tr.memory.cardRemove }[
+      s("action")
+    ];
     return title ? { change, icon: "🧠", title, text: s("text") || s("old_text") } : null;
   }
   if (item.tool === "skill_manage") {
     const created = s("action") === "create";
     const text = created ? `${s("name")} — ${s("description")}` : s("name");
-    return { change, icon: "🧩", title: created ? "Новый навык" : "Исправил навык", text };
+    return { change, icon: "🧩", title: created ? tr.memory.cardSkillNew : tr.memory.cardSkillEdit, text };
   }
   return null;
 }
-
-const ACTION: Record<MemoryLogEntry["action"], string> = {
-  add: "добавлено",
-  replace: "заменено",
-  remove: "удалено",
-  edit: "правка вручную",
-  external: "файл изменён вне приложения",
-  revert: "откат",
-  undo: "отмена",
-  archive: "в архив",
-};
 
 export interface LogRow {
   id: number;
@@ -71,18 +62,23 @@ export function logRow(e: MemoryLogEntry): LogRow {
   const what =
     e.action === "revert"
       ? e.target === 0
-        ? "откат к началу"
-        : `откат к правке ${e.target}`
+        ? tr.memory.revertedToStart
+        : tr.memory.revertedTo(e.target ?? 0)
       : e.action === "undo"
-        ? `отмена правки ${e.target}`
-        : ACTION[e.action];
+        ? tr.memory.undid(e.target ?? 0)
+        : tr.memory.did[e.action];
   return {
     id: e.id,
-    where: e.kind === "skill" ? `навык ${e.name}` : e.name,
+    where: e.kind === "skill" ? tr.memory.skill(e.name) : e.name,
     what,
     ...(e.before ? { before: e.before } : {}),
     ...(e.after ? { after: e.after } : {}),
-    origin: e.source === "agent" ? (e.threadTitle ?? "агент") : e.source === "user" ? "вы" : "вне приложения",
+    origin:
+      e.source === "agent"
+        ? (e.threadTitle ?? tr.memory.byAgent)
+        : e.source === "user"
+          ? tr.memory.byYou
+          : tr.memory.byOther,
     ...(e.threadId ? { threadId: e.threadId } : {}),
     // уборка уже привела эти же слова как причину
     ...(e.quote && !cites(e.why, e.quote) ? { quote: short(e.quote) } : {}),
@@ -94,6 +90,7 @@ export function logRow(e: MemoryLogEntry): LogRow {
 }
 
 const cites = (why: string | undefined, quote: string): boolean => {
+  // не надпись: причину пишет ядро
   const cited = /^изменилось: «(.+?)…?»$/.exec(why ?? "")?.[1];
   return cited !== undefined && quote.includes(cited);
 };
@@ -113,31 +110,28 @@ export const isNew = (e: MemoryLogEntry, seen: number | null): boolean =>
 
 /** Строка о разборе чатов под заголовком страницы. */
 export function learnLine(s: LearnState): string {
-  const waiting = plural(s.waiting, "чат", "чата", "чатов");
-  if (s.now) return `Сейчас разбирает чат «${s.now.title}»${s.waiting ? `, потом ещё ${waiting}` : ""}.`;
-  return s.waiting
-    ? `Ждут разбора: ${waiting}. Разбор начнётся, когда модель освободится.`
-    : "Все чаты разобраны.";
+  if (s.now) return tr.memory.learningNow(s.now.title, s.waiting);
+  return s.waiting ? tr.memory.learnWaiting(s.waiting) : tr.memory.learnedAll;
 }
 
 const WEEK = 7 * 24 * 60 * 60_000;
-const day = (ms: number) => new Date(ms).toLocaleDateString("ru", { day: "numeric", month: "long" });
+const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { day: "numeric", month: "long" });
 const size = (bytes: number) =>
-  bytes < 1_000_000 ? "меньше 1 МБ" : `${(Math.round(bytes / 100_000) / 10).toLocaleString("ru")} МБ`;
+  bytes < 1_000_000 ? tr.format.smallSize : tr.format.megabytes(num(Math.round(bytes / 100_000) / 10));
 
 /** Строка об уборке: идёт сейчас или чем кончилась и когда следующая. До первой сказать нечего. */
 export function tidyLine(s: LearnState): string | null {
-  if (s.tidying) return "Сейчас прибирает память.";
+  if (s.tidying) return tr.memory.tidying;
   const t = s.tidied;
   if (!t) return null;
   const done = [
-    t.removed ? `убрано записей — ${t.removed}` : "",
-    t.changed ? `исправлено записей — ${t.changed}` : "",
-    t.archived ? `навыков в архив — ${t.archived}` : "",
-    t.files ? `старых файлов удалено — ${t.files} (${size(t.bytes)})` : "",
+    t.removed ? tr.memory.tidyRemoved(t.removed) : "",
+    t.changed ? tr.memory.tidyChanged(t.changed) : "",
+    t.archived ? tr.memory.tidyArchived(t.archived) : "",
+    t.files ? tr.memory.tidyFiles(t.files, size(t.bytes)) : "",
   ].filter(Boolean);
   const at = Date.parse(t.at);
-  return `Уборка ${day(at)}: ${done.join(", ") || "всё на месте"}. Следующая — ${day(at + WEEK)}.`;
+  return tr.memory.tidied(day(at), done.join(", "), day(at + WEEK));
 }
 
 /** Сколько символов займут записи (как считает ядро): без пустых строк, заголовков и маркеров. */

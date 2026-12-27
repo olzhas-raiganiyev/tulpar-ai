@@ -5,4 +5,5 @@ import { protocolJsonSchema } from "./json-schema.js";
 
 const out = new URL("../schema/protocol.schema.json", import.meta.url);
 writeFileSync(out, `${JSON.stringify(protocolJsonSchema(), null, 2)}\n`);
+// не надпись: команда разработчика
 console.log(`записано: ${out.pathname}`);

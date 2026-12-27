@@ -1,5 +1,6 @@
-import type { LogEntry, LogFilter, LogGroup } from "@harness/protocol";
+import { type LogEntry, type LogFilter, type LogGroup, locale } from "@harness/protocol";
 import { createContext } from "react";
+import { tr } from "./texts/index.js";
 
 /** Журнал в настройках (U-06) — без разметки: что показать, как склеить страницы, чьи ошибки сообщать. */
 
@@ -12,11 +13,11 @@ export const logBridge = (): LogBridge | undefined => globalThis.window?.harness
 /** Открыть журнал этого чата. Вне приложения с настройками — ничего не делает. */
 export const OpenLog = createContext<(group?: LogGroup) => void>(() => {});
 
-export const GROUPS: { key: LogGroup | undefined; label: string }[] = [
-  { key: undefined, label: "Все" },
-  { key: "model", label: "Модель" },
-  { key: "actions", label: "Действия" },
-  { key: "errors", label: "Ошибки" },
+export const logGroups = (): { key: LogGroup | undefined; label: string }[] => [
+  { key: undefined, label: tr.log.all },
+  { key: "model", label: tr.log.model },
+  { key: "actions", label: tr.log.actions },
+  { key: "errors", label: tr.log.errors },
 ];
 
 /** Пустые поля в запрос не идут. */
@@ -39,7 +40,7 @@ export function joinEntries(newer: LogEntry[], older: LogEntry[]): LogEntry[] {
   return [...newer, ...older.filter((e) => !seen.has(e.id))];
 }
 
-export const clock = (iso: string): string => new Date(iso).toLocaleTimeString("ru");
+export const clock = (iso: string): string => new Date(iso).toLocaleTimeString(locale());
 
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
@@ -47,9 +48,9 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 export function dayTitle(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const days = Math.round((midnight(now) - midnight(d)) / 86_400_000);
-  if (days <= 0) return "Сегодня";
-  if (days === 1) return "Вчера";
-  return d.toLocaleDateString("ru", { day: "numeric", month: "long" });
+  if (days <= 0) return tr.log.today;
+  if (days === 1) return tr.log.yesterday;
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "long" });
 }
 
 export interface LogDay {

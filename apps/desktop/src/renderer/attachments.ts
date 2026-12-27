@@ -1,4 +1,5 @@
 import type { ReviewFile } from "./review.js";
+import { tr } from "./texts/index.js";
 
 /** Вложения и превью (P4-07): чистые функции, тестируются без DOM. */
 
@@ -40,7 +41,7 @@ export const isVisual = (path: string): boolean => KINDS.some(([re]) => re.test(
 export function addFiles(have: string[], more: string[]): { files: string[]; error?: string } {
   const all = [...new Set([...have, ...more])];
   return all.length > MAX_FILES
-    ? { files: all.slice(0, MAX_FILES), error: `Можно вложить не больше ${MAX_FILES} файлов.` }
+    ? { files: all.slice(0, MAX_FILES), error: tr.composer.tooMany(MAX_FILES) }
     : { files: all };
 }
 
@@ -61,9 +62,9 @@ export function fileType(path: string): string {
   if (/^(docx?|rtf)$/.test(ext)) return "Word";
   if (/^xlsx?$/.test(ext)) return "Excel";
   if (/^pptx?$/.test(ext)) return "PowerPoint";
-  if (/^(md|txt)$/.test(ext)) return "Текст";
-  if (/^(mp3|m4a|wav|aac|flac|aiff?|ogg|opus)$/.test(ext)) return "Звук";
-  if (/^(mp4|mov|m4v|mkv|webm|avi)$/.test(ext)) return "Видео";
-  if (isVisual(path) && ext !== "pdf") return "Картинка";
-  return ext ? ext.toUpperCase() : "Файл";
+  if (/^(md|txt)$/.test(ext)) return tr.files.text;
+  if (/^(mp3|m4a|wav|aac|flac|aiff?|ogg|opus)$/.test(ext)) return tr.files.sound;
+  if (/^(mp4|mov|m4v|mkv|webm|avi)$/.test(ext)) return tr.files.video;
+  if (isVisual(path) && ext !== "pdf") return tr.files.picture;
+  return ext ? ext.toUpperCase() : tr.files.file;
 }

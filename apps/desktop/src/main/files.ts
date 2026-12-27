@@ -1,5 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
+import { locale } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /**
  * Файлы для окна (P4-07, D-076): рендерер не читает диск, а просит main показать миниатюру или
@@ -47,20 +49,19 @@ export class PasteStore {
 
   save(type: unknown, data: unknown): string {
     const ext = typeof type === "string" && Object.hasOwn(PASTE, type) ? PASTE[type] : undefined;
-    if (!ext || !(data instanceof ArrayBuffer))
-      throw new Error("Такое содержимое вставить нельзя. Сохрани его файлом и перетащи в чат.");
-    if (data.byteLength > MAX_PASTE) throw new Error("Вставка больше 100 МБ. Перетащи её файлом.");
-    return this.put((n) => `Вставка ${n}.${ext}`, data);
+    if (!ext || !(data instanceof ArrayBuffer)) throw new Error(tr.files.cannotPaste);
+    if (data.byteLength > MAX_PASTE) throw new Error(tr.files.pasteTooBig);
+    return this.put((n) => tr.files.pasteName(n, ext), data);
   }
 
   /** Запись с микрофона (U-02): WAV, который собрало окно. */
   saveVoice(data: unknown): string {
     const wav = data instanceof ArrayBuffer && Buffer.from(data, 0, Math.min(12, data.byteLength));
     if (!wav || wav.toString("latin1", 0, 4) !== "RIFF" || wav.toString("latin1", 8, 12) !== "WAVE")
-      throw new Error("Запись повреждена.");
-    if (data.byteLength > MAX_VOICE) throw new Error("Запись длиннее часа.");
-    const at = new Date().toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
-    return this.put(() => `Запись ${at.replace(":", ".")}.wav`, data);
+      throw new Error(tr.files.badRecord);
+    if (data.byteLength > MAX_VOICE) throw new Error(tr.files.longRecord);
+    const at = new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+    return this.put(() => tr.files.recordName(at.replace(":", ".")), data);
   }
 
   private put(name: (n: number) => string, data: ArrayBuffer): string {

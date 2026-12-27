@@ -1,36 +1,43 @@
-import type { ReasoningEffort, Thread, ThreadInfo, TokenUsage } from "@harness/protocol";
+import {
+  locale,
+  num,
+  type ReasoningEffort,
+  type Thread,
+  type ThreadInfo,
+  type TokenUsage,
+} from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /** Подписи для человека: время, длительность, имена. Чистые функции. */
-
-export function plural(n: number, one: string, few: string, many: string): string {
-  const d = Math.abs(n) % 100;
-  const u = d % 10;
-  if (d > 10 && d < 20) return `${n} ${many}`;
-  return `${n} ${u === 1 ? one : u >= 2 && u <= 4 ? few : many}`;
-}
 
 /** 8 с · 1 мин 12 с · 2 ч 5 мин. */
 export function duration(ms: number): string {
   const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 60) return `${s} с`;
+  if (s < 60) return tr.format.seconds(s);
   const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 ? `${m} мин ${s % 60} с` : `${m} мин`;
-  return m % 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${Math.floor(m / 60)} ч`;
+  if (m < 60) return s % 60 ? tr.format.minutesSeconds(m, s % 60) : tr.format.minutes(m);
+  const h = Math.floor(m / 60);
+  return m % 60 ? tr.format.hoursMinutes(h, m % 60) : tr.format.hours(h);
+}
+
+/** То же, но от минуты и дольше — без секунд. */
+export function roughDuration(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return duration(s < 60 ? ms : (s - (s % 60)) * 1000);
 }
 
 /** 840 · 1,2 тыс. · 128 тыс. · 1,4 млн. */
 export function amount(n: number): string {
-  const short = (x: number) => (x < 100 ? Math.round(x * 10) / 10 : Math.round(x)).toLocaleString("ru");
+  const short = (x: number) => num(x < 100 ? Math.round(x * 10) / 10 : Math.round(x));
   if (n < 1000) return String(n);
-  return n < 999_500 ? `${short(n / 1000)} тыс.` : `${short(n / 1_000_000)} млн`;
+  return n < 999_500 ? tr.format.thousands(short(n / 1000)) : tr.format.millions(short(n / 1_000_000));
 }
 
-export const usageText = (u: TokenUsage): string =>
-  `токены: ${amount(u.read)} прочитано, ${amount(u.written)} написано`;
+export const usageText = (u: TokenUsage): string => tr.format.usage(amount(u.read), amount(u.written));
 
 /** 25 ток/с; медленнее десяти — с десятыми. */
 export const speedText = (perSecond: number): string =>
-  `${(perSecond < 10 ? Math.round(perSecond * 10) / 10 : Math.round(perSecond)).toLocaleString("ru")} ток/с`;
+  tr.format.speed(num(perSecond < 10 ? Math.round(perSecond * 10) / 10 : Math.round(perSecond)));
 
 /** Средняя скорость, с которой модель писала ответ; по паре слов её не посчитать. */
 export function averageSpeed(u: TokenUsage | undefined): number | undefined {
@@ -39,24 +46,33 @@ export function averageSpeed(u: TokenUsage | undefined): number | undefined {
 
 /** Режимы рассуждений словами: название, подпись на кнопке, пояснение в меню. */
 export const EFFORTS: Record<ReasoningEffort, { label: string; chip: string; hint: string }> = {
-  none: { label: "Выключены", chip: "Рассуждения", hint: "отвечает сразу — быстрее всего" },
-  minimal: { label: "Минимальные", chip: "Думает чуть-чуть", hint: "пара мыслей перед ответом" },
-  low: { label: "Короткие", chip: "Думает коротко", hint: "немного думает перед каждым шагом" },
-  medium: { label: "Средние", chip: "Думает средне", hint: "когда задача с подвохом" },
-  high: { label: "Долгие", chip: "Думает долго", hint: "для трудных задач, заметно медленнее" },
-  xhigh: { label: "Максимальные", chip: "Думает максимум", hint: "для самых трудных, медленнее всего" },
+  get none() {
+    return tr.efforts.none;
+  },
+  get minimal() {
+    return tr.efforts.minimal;
+  },
+  get low() {
+    return tr.efforts.low;
+  },
+  get medium() {
+    return tr.efforts.medium;
+  },
+  get high() {
+    return tr.efforts.high;
+  },
+  get xhigh() {
+    return tr.efforts.xhigh;
+  },
 };
 
 /** Подробности под курсором: почему «отправлено» намного больше, чем «прочитано». */
 export function usageTitle(u: TokenUsage): string {
-  const n = (x: number) => x.toLocaleString("ru");
   return [
-    `Прочитано нового: ${n(u.read)}`,
-    `Написано моделью: ${n(u.written)}`,
-    `Отправлено всего: ${n(u.sent)} — каждый шаг повторяет весь разговор, но повтор модель берёт из памяти`,
-    ...(u.writeMs
-      ? [`Модель писала: ${duration(u.writeMs)} — остальное чтение, инструменты и ожидание`]
-      : []),
+    tr.format.usageRead(num(u.read)),
+    tr.format.usageWritten(num(u.written)),
+    tr.format.usageSent(num(u.sent)),
+    ...(u.writeMs ? [tr.format.usageTime(duration(u.writeMs))] : []),
   ].join("\n");
 }
 
@@ -65,10 +81,10 @@ export function when(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(now) - day(d)) / 86_400_000);
-  if (days <= 0) return d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
-  if (days === 1) return "вчера";
+  if (days <= 0) return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  if (days === 1) return tr.format.yesterday;
   return d
-    .toLocaleDateString("ru", {
+    .toLocaleDateString(locale(), {
       day: "numeric",
       month: "short",
       ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -76,7 +92,7 @@ export function when(iso: string, now = new Date()): string {
     .replace(".", "");
 }
 
-export { modelName } from "@harness/protocol";
+export { modelName, plural } from "@harness/protocol";
 
 export const baseName = (path: string): string => path.split("/").filter(Boolean).pop() ?? path;
 
@@ -103,6 +119,7 @@ export function titleFrom(text: string, max = 60): string {
 
 /** Старые треды названы по папке: в списке, сгруппированном по папкам, это ничего не говорит. */
 export function threadTitle(t: Thread, info?: ThreadInfo): string {
+  // не надпись: так чат называет ядро
   const generic = t.title === baseName(folderOf(t)) || t.title === "Новый тред";
   return generic && info?.preview ? titleFrom(info.preview) : t.title;
 }

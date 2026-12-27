@@ -18,6 +18,7 @@ import {
 } from "electron";
 import { isClosed, redirectTarget } from "./local-guard.js";
 import { PageView, SIZE } from "./page-view.js";
+import { tr } from "./texts/index.js";
 
 /** Запас на несколько чатов сразу; больше — значит, вкладки забывают закрывать. */
 const MAX_TABS = 12;
@@ -140,8 +141,8 @@ export class AgentPages {
   }
 
   async open(tab: string, local: string[] = [], chat?: string): Promise<void> {
-    if (this.pages.has(tab)) throw new Error(`Вкладка ${tab} уже есть`);
-    if (this.pages.size >= MAX_TABS) throw new Error(`Открыто слишком много вкладок (${MAX_TABS})`);
+    if (this.pages.has(tab)) throw new Error(tr.pages.exists(tab));
+    if (this.pages.size >= MAX_TABS) throw new Error(tr.pages.tooMany(MAX_TABS));
     this.profile ??= this.createProfile();
     const view = new WebContentsView({
       webPreferences: {
@@ -185,8 +186,8 @@ export class AgentPages {
     wc.on("page-title-updated", tell);
     wc.on("did-start-loading", tell);
     wc.on("did-stop-loading", tell);
-    wc.on("render-process-gone", (_e, d) => this.lost(tab, `страница упала (${d.reason})`));
-    wc.on("destroyed", () => this.lost(tab, "страница закрыта"));
+    wc.on("render-process-gone", (_e, d) => this.lost(tab, tr.pages.crashed(d.reason)));
+    wc.on("destroyed", () => this.lost(tab, tr.pages.closed));
     wc.debugger.on("detach", (_e, reason) => this.lost(tab, reason));
     wc.debugger.on("message", (_e, method, params, from) => {
       const command = (name: string, args: object, to: string) =>
@@ -270,13 +271,11 @@ export class AgentPages {
     from?: string,
   ): Promise<unknown> {
     const p = this.pages.get(tab);
-    if (!p) throw new Error(`Нет вкладки ${tab}`);
+    if (!p) throw new Error(tr.pages.noTab(tab));
     const world = (id: unknown) => `${from ?? ""}:${String(id)}`;
     const refusal =
       browserRefusal(method, params) ??
-      (method === "Runtime.evaluate" && !p.worlds.has(world(params.contextId))
-        ? "Эта среда создана не нами или уже закрыта (context)"
-        : null);
+      (method === "Runtime.evaluate" && !p.worlds.has(world(params.contextId)) ? tr.pages.badWorld : null);
     if (refusal) throw new Error(refusal);
     const busy = p.face.refusal(method, params);
     if (busy) throw new Error(busy);
@@ -296,16 +295,16 @@ export class AgentPages {
   /** Скачать адрес в `file` — от имени страницы, с её куками. Больше `maxBytes` — отмена. */
   async download(tab: string, url: string, file: string, maxBytes: number): Promise<Saved> {
     const p = this.pages.get(tab);
-    if (!p) throw new Error(`Нет вкладки ${tab}`);
-    if (p.download) throw new Error("Эта вкладка уже скачивает файл");
+    if (!p) throw new Error(tr.pages.noTab(tab));
+    if (p.download) throw new Error(tr.pages.downloading);
     const { wc } = p;
     return await new Promise<Saved>((resolve, reject) => {
       const stop = (e: Error) => {
         p.download = undefined;
         reject(e);
       };
-      const timer = setTimeout(() => stop(new Error("Сайт не отдал файл")), 30_000);
-      const gone = () => stop(new Error("Страница закрыта"));
+      const timer = setTimeout(() => stop(new Error(tr.pages.noFile)), 30_000);
+      const gone = () => stop(new Error(tr.pages.pageClosed));
       wc.once("destroyed", gone);
       p.download = {
         url,
@@ -337,9 +336,7 @@ export class AgentPages {
             // небольшой файл успевает докачаться раньше, чем мы его отменим
             rmSync(part, { force: true });
             const why =
-              tooBig || bytes > maxBytes
-                ? `Файл больше ${Math.round(maxBytes / 1024 / 1024)} МБ`
-                : "Скачивание оборвалось";
+              tooBig || bytes > maxBytes ? tr.pages.tooBig(Math.round(maxBytes / 1024 / 1024)) : tr.pages.cut;
             reject(new Error(why));
           });
           measure();
@@ -409,7 +406,7 @@ export class AgentPages {
 
   /** Забыть всё: страницы, куки, входы, кэш. */
   async clear(): Promise<void> {
-    for (const tab of [...this.pages.keys()]) this.lost(tab, "пользователь очистил данные браузера");
+    for (const tab of [...this.pages.keys()]) this.lost(tab, tr.pages.cleared);
     this.last.clear();
     const s = await this.profile;
     await s?.clearData();
@@ -499,11 +496,7 @@ export class AgentPages {
         return;
       }
       e.preventDefault();
-      if (page?.chat && page.face.human)
-        this.panel?.note(
-          page.chat,
-          `Файл «${item.getFilename()}» не сохранён. Верни управление и попроси агента его скачать.`,
-        );
+      if (page?.chat && page.face.human) this.panel?.note(page.chat, tr.pages.notSaved(item.getFilename()));
       if (tab)
         this.emit({
           tab,

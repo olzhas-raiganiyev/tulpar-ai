@@ -1,4 +1,4 @@
-import { fitEffort, type Item, type ThreadInfo, type TokenUsage } from "@harness/protocol";
+import { fitEffort, type Item, num, type ThreadInfo, type TokenUsage } from "@harness/protocol";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnsweredQuestion, ApprovalPanel, QuestionPanel } from "./Ask.js";
 import { browserBridge, type PageInfo } from "./browser.js";
@@ -12,6 +12,7 @@ import { type Lost, lostTitle } from "./lost.js";
 import { Markdown } from "./Markdown.js";
 import { MemoryCard } from "./MemoryPanel.js";
 import { activeTurn, itemText, lastUsage, type ThreadView, waitedMs } from "./state.js";
+import { tr } from "./texts/index.js";
 import type { Block } from "./timeline.js";
 import { UserMessage } from "./UserMessage.js";
 import { showError, showInfo, useNow } from "./ui.js";
@@ -19,8 +20,6 @@ import { PlanCard, WorkBlock } from "./Work.js";
 
 /** Насколько близко к концу лента ещё считается прокрученной до конца. */
 const NEAR = 80;
-/** Что отправляет «Продолжить»: видно в чате как обычное сообщение. */
-const CONTINUE_TEXT = "Продолжай";
 
 export function Chat({
   view,
@@ -91,7 +90,7 @@ export function Chat({
     <div className="chat">
       <section
         className="timeline"
-        aria-label="Переписка"
+        aria-label={tr.chat.label}
         ref={scroller}
         onScroll={(e) => {
           const s = e.currentTarget;
@@ -127,8 +126,8 @@ export function Chat({
           <button
             type="button"
             className="to-end"
-            aria-label="К последнему сообщению"
-            title="К последнему сообщению"
+            aria-label={tr.chat.toEnd}
+            title={tr.chat.toEnd}
             onClick={() => {
               stick.current = true;
               setAway(false);
@@ -152,7 +151,7 @@ export function Chat({
           <QuestionPanel key={question.requestId} request={question} store={store} />
         ) : null}
         {view.thread.archived ? (
-          <p className="archived">Тред в архиве: его можно читать, но писать в него уже нельзя.</p>
+          <p className="archived">{tr.chat.archived}</p>
         ) : (
           <Composer
             draftKey={view.thread.id}
@@ -160,25 +159,16 @@ export function Chat({
             disabled={false}
             store={store}
             mode={mode}
-            placeholder={
-              busy
-                ? "Уточнить по ходу: агент учтёт на следующем шаге"
-                : mode === "plan"
-                  ? "Что спланировать? Файлы агент не изменит"
-                  : "Ответить или уточнить"
-            }
+            placeholder={busy ? tr.chat.steer : mode === "plan" ? tr.chat.planAsk : tr.chat.reply}
             onMode={(m) => {
               if (m === mode) return;
-              store.setMode(m).then(() => busy && showInfo("Режим сменится со следующего хода"), showError);
+              store.setMode(m).then(() => busy && showInfo(tr.chat.modeNext), showError);
             }}
             web={view.thread.web === true}
             onWeb={(on) => {
               store
                 .setWeb(on)
-                .then(
-                  () => busy && showInfo(`Интернет ${on ? "включится" : "выключится"} со следующего хода`),
-                  showError,
-                );
+                .then(() => busy && showInfo(on ? tr.chat.webOnNext : tr.chat.webOffNext), showError);
             }}
             council={council}
             onSend={(text, how, files, council) => store.send(text, how, files, council)}
@@ -188,9 +178,7 @@ export function Chat({
                 efforts: model.efforts,
                 effort: fitEffort(view.thread.effort ?? model.effort, model.efforts),
                 onChange: (e) => {
-                  store
-                    .setEffort(e)
-                    .then(() => busy && showInfo("Режим рассуждений сменится со следующего хода"), showError);
+                  store.setEffort(e).then(() => busy && showInfo(tr.chat.effortNext), showError);
                 },
               }
             }
@@ -222,19 +210,19 @@ function LiveStatus({
   if (waiting)
     return (
       <div className="live waiting">
-        <span className="dot" /> Ждёт твоего ответа
+        <span className="dot" /> {tr.chat.waiting}
       </div>
     );
   if (held)
     return (
       <div className="live waiting">
-        <span className="dot" /> Страницей управляешь ты
+        <span className="dot" /> {tr.chat.youHold}
         <button
           type="button"
           className="text-btn strong"
           onClick={() => browserBridge()?.control(held, false)}
         >
-          Вернуть агенту
+          {tr.chat.giveBack}
         </button>
       </div>
     );
@@ -242,7 +230,8 @@ function LiveStatus({
     <div className="live">
       <Spinner />
       <span>
-        Работает{since ? ` · ${duration(Math.max(0, now - Date.parse(since) - waited))}` : ""}
+        {tr.chat.working}
+        {since ? ` · ${duration(Math.max(0, now - Date.parse(since) - waited))}` : ""}
         <Tokens usage={usage} />
       </span>
     </div>
@@ -298,9 +287,11 @@ const BlockView = memo(function BlockView({
       const speed = averageSpeed(b.usage);
       return (
         <p className="spent">
-          Всего {duration(b.ms)}
+          {tr.chat.total(duration(b.ms))}
           <Tokens usage={b.usage} />
-          {speed ? <span title={b.usage && usageTitle(b.usage)}> · в среднем {speedText(speed)}</span> : null}
+          {speed ? (
+            <span title={b.usage && usageTitle(b.usage)}> · {tr.chat.average(speedText(speed))}</span>
+          ) : null}
         </p>
       );
     }
@@ -308,7 +299,7 @@ const BlockView = memo(function BlockView({
       return (
         <div className="user queued">
           <div className="bubble">{b.text}</div>
-          <span className="muted">в очереди</span>
+          <span className="muted">{tr.chat.queued}</span>
         </div>
       );
     case "failed":
@@ -316,14 +307,14 @@ const BlockView = memo(function BlockView({
         <div className="failed" role="alert">
           <Icon name="warn" />
           <div>
-            <strong>Ход остановился из-за ошибки</strong>
-            <p>{b.error || "Причина неизвестна."}</p>
+            <strong>{tr.chat.failed}</strong>
+            <p>{b.error || tr.chat.noReason}</p>
             <LogLink />
           </div>
         </div>
       );
     case "stopped":
-      return <p className="note">Остановлено</p>;
+      return <p className="note">{tr.chat.stopped}</p>;
     case "limit":
       return <StepLimit steps={b.steps} open={b.newest && !archived} busy={busy} store={store} />;
     case "note":
@@ -344,18 +335,18 @@ function StepLimit({
   store: HarnessStore;
 }) {
   const [sent, setSent] = useState(false);
-  const limit = `Предел — ${steps} шагов на одно сообщение`;
+  const limit = tr.chat.limit(steps);
   if (!open)
     return (
       <p className="note" title={limit}>
-        Закончились шаги
+        {tr.chat.outOfSteps}
       </p>
     );
   return (
-    <section className="limit" aria-label="Закончились шаги">
+    <section className="limit" aria-label={tr.chat.outOfSteps}>
       <div>
-        <strong>Закончились шаги</strong>
-        <p title={limit}>Агент дошёл до предела. Задача может быть не закончена.</p>
+        <strong>{tr.chat.outOfSteps}</strong>
+        <p title={limit}>{tr.chat.outOfStepsText}</p>
       </div>
       <button
         type="button"
@@ -363,13 +354,13 @@ function StepLimit({
         disabled={busy || sent}
         onClick={() => {
           setSent(true);
-          store.send(CONTINUE_TEXT, "queue").catch((e) => {
+          store.send(tr.chat.continueText, "queue").catch((e) => {
             setSent(false);
             showError(e);
           });
         }}
       >
-        Продолжить
+        {tr.chat.goOn}
       </button>
     </section>
   );
@@ -380,7 +371,7 @@ function LogLink() {
   const openLog = useContext(OpenLog);
   return (
     <button type="button" className="link" onClick={() => openLog("model")}>
-      Подробности в журнале
+      {tr.chat.logLink}
     </button>
   );
 }
@@ -396,18 +387,16 @@ function LostFiles({ lost }: { lost: Lost }) {
         <strong>{lostTitle(lost)}</strong>
         <span className="lost-names">
           {names.join(", ")}
-          {rest > 0 ? ` и ещё ${rest}` : ""}
+          {rest > 0 ? tr.common.andMore(rest) : ""}
         </span>
         <Icon name="chev" size={13} />
       </summary>
-      <p className="muted">
-        Содержимого больше нет в папке. Вернуть можно кнопкой «Откатить» или в «Изменениях».
-      </p>
+      <p className="muted">{tr.chat.lost}</p>
       <ul>
         {lost.files.map((f) => (
           <li key={f.path}>{f.path}</li>
         ))}
-        {lost.count > lost.files.length ? <li>и ещё {lost.count - lost.files.length}</li> : null}
+        {lost.count > lost.files.length ? <li>{tr.chat.lostMore(lost.count - lost.files.length)}</li> : null}
       </ul>
     </details>
   );
@@ -417,18 +406,18 @@ function Note({ item: i }: { item: Item }) {
   if (i.type === "revert")
     return (
       <p className="note">
-        {i.scope === "turn" ? "Изменения хода откачены" : "Откачено"}: {i.paths.join(", ")}
+        {(i.scope === "turn" ? tr.chat.turnReverted : tr.chat.reverted)(i.paths.join(", "))}
       </p>
     );
-  if (i.type === "modeSwitch") return <p className="note">Режим: {i.mode === "plan" ? "план" : "сборка"}</p>;
-  if (i.type === "webSwitch") return <p className="note">Интернет {i.on ? "включён" : "выключен"}</p>;
+  if (i.type === "modeSwitch")
+    return <p className="note">{i.mode === "plan" ? tr.chat.modePlan : tr.chat.modeBuild}</p>;
+  if (i.type === "webSwitch") return <p className="note">{i.on ? tr.chat.webOn : tr.chat.webOff}</p>;
   if (i.type !== "compaction") return null;
-  const n = (x: number) => x.toLocaleString("ru");
-  const size = `${n(i.tokensBefore)} → ${n(i.tokensAfter)} токенов`;
-  if (i.kind === "prune") return <p className="note">Старые результаты свёрнуты: {size}</p>;
+  const size = tr.chat.tokens(num(i.tokensBefore), num(i.tokensAfter));
+  if (i.kind === "prune") return <p className="note">{tr.chat.pruned(size)}</p>;
   return (
     <details className="note">
-      <summary>Начало разговора сжато в резюме: {size}</summary>
+      <summary>{tr.chat.compacted(size)}</summary>
       <Markdown text={i.summary} />
     </details>
   );

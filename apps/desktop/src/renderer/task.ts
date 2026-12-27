@@ -1,4 +1,5 @@
 import type { Item } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /** Модель карточки субагента (task, P2-08): чистая функция, тестируется без DOM. */
 export interface TaskView {
@@ -26,12 +27,13 @@ export function taskView(item: Extract<Item, { type: "toolCall" }>, liveOutput: 
     .filter(Boolean);
   const trace = saved ?? live;
   const content = item.content ?? "";
+  // не надпись: первую строку отчёта пишет ядро
   const report = content.startsWith("Отчёт субагента") ? content.slice(content.indexOf("\n") + 1) : content;
   const meta =
     item.status === "running" || item.status === "pending"
-      ? `работает… ${trace.length ? `вызовов ${trace.length}` : ""}`.trim()
+      ? tr.work.helperLive(trace.length)
       : typeof m.steps === "number"
-        ? `шагов ${m.steps} · вызовов ${m.toolCalls ?? trace.length}`
+        ? tr.work.helperDone(String(m.steps), String(m.toolCalls ?? trace.length))
         : "";
   return { description, meta, trace, report };
 }

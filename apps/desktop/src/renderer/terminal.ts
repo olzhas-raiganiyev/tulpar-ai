@@ -5,6 +5,7 @@
  */
 
 import { ipcErrorMessage } from "./errors.js";
+import { tr } from "./texts/index.js";
 
 export type TerminalEvent =
   { type: "data"; id: string; data: string } | { type: "exit"; id: string; code: number; signal?: number };
@@ -41,8 +42,8 @@ interface Entry {
 }
 
 export function exitLine(code: number, signal?: number): string {
-  const why = signal ? `сигнал ${signal}` : `код ${code}`;
-  return `\r\n\x1b[2m[процесс завершён, ${why} — «↻ Перезапустить» откроет новый]\x1b[0m\r\n`;
+  const why = signal ? tr.terminal.signal(signal) : tr.terminal.code(code);
+  return `\r\n\x1b[2m[${tr.terminal.ended(why)}]\x1b[0m\r\n`;
 }
 
 export class TerminalManager {

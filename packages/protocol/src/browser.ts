@@ -74,9 +74,12 @@ export type BrowserEvent = z.infer<typeof BrowserEvent>;
  */
 export function browserRefusal(method: BrowserCommand, params: Record<string, unknown> = {}): string | null {
   if (method === "Page.navigate" && !/^https?:\/\//i.test(String(params.url)))
+    // не надпись: ответ агенту
     return "Открываются только адреса http и https";
   if (method === "Runtime.evaluate" && typeof params.contextId !== "number")
+    // не надпись: ответ агенту
     return "Скрипт — только в изолированной среде";
+  // не надпись: ответ агенту
   if (method === "Input.dispatchKeyEvent" && params.key !== "Enter") return "Из клавиш — только Enter";
   return null;
 }

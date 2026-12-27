@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { userInfo } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import * as pty from "node-pty";
+import { tr } from "./texts/index.js";
 
 /**
  * Встроенный терминал (P2-10): shell в псевдотерминале node-pty в main-процессе Electron.
@@ -129,16 +130,16 @@ export class TerminalHost {
 
   open(owner: number, req: OpenRequest): OpenResult {
     const cwd = req?.cwd;
-    if (typeof cwd !== "string" || !isAbsolute(cwd)) throw new TerminalError("Нужен абсолютный путь папки");
+    if (typeof cwd !== "string" || !isAbsolute(cwd)) throw new TerminalError(tr.terminal.needPath);
     let dir = false;
     try {
       dir = statSync(cwd).isDirectory();
     } catch {
       dir = false;
     }
-    if (!dir) throw new TerminalError(`Папки нет: ${cwd}`);
+    if (!dir) throw new TerminalError(tr.terminal.noFolder(cwd));
     const mine = [...this.sessions.values()].filter((s) => s.owner === owner).length;
-    if (mine >= this.maxSessions) throw new TerminalError(`Не больше ${this.maxSessions} терминалов на окно`);
+    if (mine >= this.maxSessions) throw new TerminalError(tr.terminal.tooMany(this.maxSessions));
 
     ensureSpawnHelper();
     const shell = this.opts.shell ?? defaultShell(this.opts.env);

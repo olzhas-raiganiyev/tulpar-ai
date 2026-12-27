@@ -1,5 +1,4 @@
 import type {
-  ApprovalDecision,
   DurableEvent,
   Item,
   ItemDelta,
@@ -228,14 +227,6 @@ export function itemText(iv: ItemView): string {
   if (i.type === "agentMessage" || i.type === "reasoning") return iv.done ? i.text : iv.stream || i.text;
   return "";
 }
-
-export const DECISION_LABEL: Record<ApprovalDecision, string> = {
-  accept: "Разрешено один раз",
-  acceptForSession: "Разрешено до конца сессии",
-  acceptAlways: "Разрешено всегда для этой папки (сохранено)",
-  decline: "Отказано",
-  cancel: "Ход отменён",
-};
 
 /** Запрос агента к человеку: разрешение или вопрос. */
 export type PendingAsk = { approval: ApprovalRequest } | { question: QuestionRequest };

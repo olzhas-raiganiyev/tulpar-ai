@@ -9,6 +9,7 @@ import {
   type ScheduleNotice,
   type Transport,
 } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /** То, что умеет AgentPages; отдельный тип — чтобы проверять канал без Electron. */
 export interface Pages {
@@ -29,8 +30,6 @@ export interface Pages {
     maxBytes: number,
   ): Promise<{ name: string; type: string; bytes: number }>;
 }
-
-const OFFLINE_VOICE = "Агент сейчас не на связи: распознать речь некому.";
 
 /**
  * Своё соединение главного процесса с демоном: по нему приходят команды страницам агента и уходят
@@ -90,7 +89,7 @@ export class BrowserLink {
       result: (await pages.send(p.tab, p.method, p.params, p.session)) ?? null,
     }));
     client.onServerRequest("browser/download", async (p) => {
-      if (!pages.download) throw new Error("Скачивания здесь нет");
+      if (!pages.download) throw new Error(tr.pages.noDownload);
       return await pages.download(p.tab, p.url, p.file, p.maxBytes);
     });
     client.onClose(() => {
@@ -117,7 +116,7 @@ export class BrowserLink {
 
   /** Журнал текстом — туда, куда выбрал человек. Свой файл демона после этого не нужен. */
   async saveLog(filter: ClientParams<"log/export">, to: string): Promise<void> {
-    if (!this.client) throw new Error("Агент сейчас не на связи: журнал хранится у него.");
+    if (!this.client) throw new Error(tr.offline.log);
     const { file } = await this.client.request("log/export", filter);
     try {
       await copyFile(file, to);
@@ -134,18 +133,18 @@ export class BrowserLink {
 
   /** Готовый вид документа Office (U-05): переводит демон, в песочнице. */
   async preview(path: string, as: "pdf" | "table"): Promise<ClientResult<"document/preview">> {
-    if (!this.client) return { problem: "Агент сейчас не на связи: перевести документ некому." };
+    if (!this.client) return { problem: tr.offline.preview };
     return await this.client.request("document/preview", { path, as });
   }
 
   /** Диктовка (U-02): модель речи грузится, пока человек говорит. */
   async prepareVoice(): Promise<ClientResult<"dictation/prepare">> {
-    if (!this.client) return { problem: OFFLINE_VOICE };
+    if (!this.client) return { problem: tr.offline.voice };
     return await this.client.request("dictation/prepare", {});
   }
 
   async dictate(p: ClientParams<"dictation/text">): Promise<ClientResult<"dictation/text">> {
-    if (!this.client) return { problem: OFFLINE_VOICE };
+    if (!this.client) return { problem: tr.offline.voice };
     return await this.client.request("dictation/text", p);
   }
 

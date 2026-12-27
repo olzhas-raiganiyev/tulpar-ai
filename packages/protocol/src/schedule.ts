@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { ReasoningEffort, ScheduleId, ThreadId, Timestamp, TurnId } from "./items.js";
+import { tr } from "./texts/index.js";
 
 /** Расписание (0.24.0, P6-02): задача, которую агент запускает сам в выбранные дни и время. */
 
 /** День недели: 1 — понедельник, 7 — воскресенье. */
 export const WeekDay = z.number().int().min(1).max(7);
 /** Время по часам этого Mac. */
+// не надпись: окно само проверяет время и не даёт отправить неверное
 export const DayTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "время в виде ЧЧ:ММ");
 
 /** Что задаёт человек. */
@@ -72,11 +74,12 @@ export type ScheduleNotice = z.infer<typeof ScheduleNotice>;
 export function noticeText(n: ScheduleNotice): string {
   switch (n.kind) {
     case "done":
-      return /^готово/i.test(n.text) ? n.text : `Готово. ${n.text}`;
+      // не надпись: первое слово ответа агента, а он отвечает на языке человека
+      return /^(готово|done)/i.test(n.text) ? n.text : tr.notice.done(n.text);
     case "failed":
-      return `Не получилось. ${n.text}`;
+      return tr.notice.failed(n.text);
     case "held":
-      return `Пока не запустилась. ${n.text}`;
+      return tr.notice.held(n.text);
     default:
       return n.text;
   }

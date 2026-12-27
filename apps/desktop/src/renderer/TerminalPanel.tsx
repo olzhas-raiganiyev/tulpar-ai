@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { type PointerEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "./icons.js";
 import { TerminalManager, type TermState } from "./terminal.js";
+import { tr } from "./texts/index.js";
 
 /**
  * Панель терминала (P2-10): xterm.js внизу окна, shell — в папке треда (в worktree — внутри него).
@@ -96,10 +97,10 @@ function dispose(threadId: string): void {
 
 function statusText(st: TermState | undefined): string {
   if (!st) return "";
-  if (st.status === "starting") return "запуск…";
+  if (st.status === "starting") return tr.terminal.starting;
   if (st.status === "running") return "";
-  if (st.status === "exited") return `завершён (код ${st.code ?? "?"})`;
-  return "ошибка";
+  if (st.status === "exited") return tr.terminal.exited(String(st.code ?? "?"));
+  return tr.terminal.error;
 }
 
 function baseName(p: string | undefined): string {
@@ -158,11 +159,11 @@ export function TerminalPanel({ thread, onHide }: { thread: Thread; onHide: () =
 
   const status = statusText(st);
   return (
-    <section className="terminal" style={{ height }} aria-label="Терминал">
-      <div className="terminal-grip" onPointerDown={startDrag} title="Потяни, чтобы изменить высоту" />
+    <section className="terminal" style={{ height }} aria-label={tr.terminal.title}>
+      <div className="terminal-grip" onPointerDown={startDrag} title={tr.terminal.heightHint} />
       <div className="terminal-head">
         <Icon name="term" size={15} />
-        <strong>Терминал</strong>
+        <strong>{tr.terminal.title}</strong>
         {st?.shell ? <span className="muted">{baseName(st.shell)}</span> : null}
         <span className="muted terminal-cwd" title={st?.cwd ?? thread.cwd}>
           {st?.cwd ?? thread.cwd}
@@ -171,37 +172,30 @@ export function TerminalPanel({ thread, onHide }: { thread: Thread; onHide: () =
         <span className="spacer" />
         {m && st && st.status !== "running" && st.status !== "starting" ? (
           <button type="button" className="text-btn" onClick={restart}>
-            Перезапустить
+            {tr.terminal.restart}
           </button>
         ) : null}
         {m ? (
           <button
             type="button"
             className="text-btn"
-            title="Завершить shell этого треда"
+            title={tr.terminal.endHint}
             onClick={() => {
               dispose(thread.id);
               onHide();
             }}
           >
-            Завершить
+            {tr.terminal.end}
           </button>
         ) : null}
-        <button
-          type="button"
-          className="text-btn"
-          title="Скрыть панель (shell продолжит работать) — Ctrl+`"
-          onClick={onHide}
-        >
-          Скрыть
+        <button type="button" className="text-btn" title={tr.terminal.hideHint} onClick={onHide}>
+          {tr.terminal.hide}
         </button>
       </div>
       {m ? (
         <div className="terminal-box" ref={box} />
       ) : (
-        <div className="terminal-box terminal-off">
-          Терминал работает только в приложении: из браузера нет доступа к shell.
-        </div>
+        <div className="terminal-box terminal-off">{tr.terminal.onlyApp}</div>
       )}
     </section>
   );

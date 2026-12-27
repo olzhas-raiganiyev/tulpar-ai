@@ -1,4 +1,5 @@
 import type { ClientResult } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
 /** Модель страницы «Навыки» (S-01) — без React. */
 
@@ -9,54 +10,45 @@ export type SkillView = ClientResult<"skills/list">["skills"][number];
  * Порядок здесь — порядок на странице.
  */
 export const BUILTIN: Record<string, { title: string; about: string; documents?: true }> = {
-  docx: { title: "Word", about: "Письма, резюме, отчёты и договоры в .docx", documents: true },
-  xlsx: { title: "Excel", about: "Таблицы, сметы и расчёты с формулами в .xlsx", documents: true },
-  pptx: { title: "PowerPoint", about: "Слайды и заметки докладчика в .pptx", documents: true },
-  pdf: { title: "PDF", about: "Создать, объединить, разделить, повернуть страницы", documents: true },
-  research: {
-    title: "Исследование",
-    about: "Ищет по нескольким сайтам, сверяет их и пишет отчёт со ссылками. Нужен «Интернет»",
-  },
-  verify: {
-    title: "Проверка себя",
-    about: "Перед «готово» открывает результат и сверяет его с просьбой по пунктам",
-  },
-  debugging: {
-    title: "Поиск причины ошибки",
-    about: "Сначала повторяет сбой, потом чинит причину, а не место падения",
-  },
-  grilling: {
-    title: "Вопросы до дела",
-    about: "Расспрашивает об идее или плане, пока не останется неясного",
-  },
-  planning: { title: "План работы", about: "Большую работу сначала делит на шаги с проверкой каждого" },
-  tdd: { title: "Сначала тест", about: "Код через тесты: тест, который падает, потом код" },
-  "code-review": {
-    title: "Проверка кода",
-    about: "Ищет ошибки в изменениях перед коммитом, сам ничего не правит",
-  },
+  docx: builtin("docx", true),
+  xlsx: builtin("xlsx", true),
+  pptx: builtin("pptx", true),
+  pdf: builtin("pdf", true),
+  research: builtin("research"),
+  verify: builtin("verify"),
+  debugging: builtin("debugging"),
+  grilling: builtin("grilling"),
+  planning: builtin("planning"),
+  tdd: builtin("tdd"),
+  "code-review": builtin("code-review"),
 };
+function builtin(name: keyof typeof tr.skills.builtin, documents?: true) {
+  return {
+    get title() {
+      return tr.skills.builtin[name].title;
+    },
+    get about() {
+      return tr.skills.builtin[name].about;
+    },
+    ...(documents ? { documents } : {}),
+  };
+}
 
 export const skillTitle = (s: SkillView): { title: string; about: string } =>
   (s.source === "builtin" && BUILTIN[s.name]) || { title: s.name, about: s.description };
 
 /** «Взял навык «Исследование»» — по записке, с которой навык пришёл в чат. */
 export function hintTitle(text: string): string {
+  // не надпись: записку пишет ядро
   const name = /из навыка ([a-z0-9-]+)/.exec(text)?.[1] ?? "";
-  return `Взял навык «${BUILTIN[name]?.title ?? name}»`;
+  return tr.skills.took(BUILTIN[name]?.title ?? name);
 }
-
-/** «Консилиум» (S-04) стоит среди навыков по желанию, но это кнопка для человека: модель о ней не знает. */
-export const COUNCIL = {
-  title: "Консилиум",
-  about: "Кнопка у поля ввода для трудного вопроса: три ответа и один общий. Дольше в разы",
-};
 
 export interface SkillGroup {
   title: string;
   about?: string;
   skills: SkillView[];
-  /** Здесь же выключатель «Консилиума». */
+  /** Здесь же выключатель «Консилиума» (S-04): это кнопка для человека, модель о ней не знает. */
   council?: true;
 }
 
@@ -68,14 +60,14 @@ export function skillGroups(skills: SkillView[]): SkillGroup[] {
   const builtin = skills.filter((s) => s.source === "builtin").sort((a, b) => at(a) - at(b));
   const own = skills.filter((s) => s.source === "user");
   const groups: SkillGroup[] = [
-    { title: "Документы", skills: builtin.filter((s) => BUILTIN[s.name]?.documents) },
-    { title: "По желанию", skills: builtin.filter((s) => !BUILTIN[s.name]?.documents), council: true },
+    { title: tr.skills.documents, skills: builtin.filter((s) => BUILTIN[s.name]?.documents) },
+    { title: tr.skills.optional, skills: builtin.filter((s) => !BUILTIN[s.name]?.documents), council: true },
     {
-      title: "Твои",
-      ...(own.length ? {} : { about: "Пока нет. Попроси агента: «сохрани этот порядок навыком»." }),
+      title: tr.skills.own,
+      ...(own.length ? {} : { about: tr.skills.ownEmpty }),
       skills: own,
     },
-    { title: "Из папки проекта", skills: skills.filter((s) => s.source === "project") },
+    { title: tr.skills.project, skills: skills.filter((s) => s.source === "project") },
   ];
   return groups.filter((g) => g.skills.length || g.about);
 }

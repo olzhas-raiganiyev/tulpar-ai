@@ -4,16 +4,17 @@ import type { HarnessStore } from "./connection.js";
 import { Icon, type IconName } from "./icons.js";
 import type { ApprovalRequest, QuestionRequest } from "./state.js";
 import { plainAddress, siteCard } from "./steps.js";
+import { tr } from "./texts/index.js";
 import { Menu, overlayOpen } from "./ui.js";
 
-/** О чём спрашивает агент: заголовок и кнопка по виду действия. */
-const KINDS: Record<ApprovalRequest["action"]["kind"], { icon: IconName; title: string; ok: string }> = {
-  command: { icon: "term", title: "Агент просит разрешение на запуск команды", ok: "Да, запустить" },
-  fileWrite: { icon: "doc", title: "Агент просит разрешение на изменение файла", ok: "Да, изменить" },
-  network: { icon: "globe", title: "Агент просит разрешение открыть адрес", ok: "Да, открыть" },
-  memory: { icon: "book", title: "Агент просит разрешение на запись в память", ok: "Да, записать" },
-  site: { icon: "globe", title: "Агент просит разрешение на действие на сайте", ok: "Да, разрешить" },
-  tool: { icon: "ask", title: "Агент просит разрешение на действие", ok: "Да, разрешить" },
+/** Значок по виду действия; заголовок и кнопка — в словаре. */
+const ICONS: Record<ApprovalRequest["action"]["kind"], IconName> = {
+  command: "term",
+  fileWrite: "doc",
+  network: "globe",
+  memory: "book",
+  site: "globe",
+  tool: "ask",
 };
 
 /** Только что появившееся окно не принимает Enter: им могли заканчивать своё сообщение. */
@@ -39,7 +40,10 @@ export function ApprovalPanel({
   store: HarnessStore;
 }) {
   const { action } = request;
-  const kind = { ...KINDS[action.kind], ...(action.kind === "site" ? siteCard(action) : {}) };
+  const kind = {
+    icon: ICONS[action.kind],
+    ...(action.kind === "site" ? siteCard(action) : tr.ask[action.kind]),
+  };
   const shown = useRef(0);
   const answer = (d: ApprovalDecision) => store.answerApproval(request.threadId, request.requestId, d);
   const answerRef = useRef(answer);
@@ -63,16 +67,17 @@ export function ApprovalPanel({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [request.requestId]);
+  // не надпись: слова ядра
   const planMode = action.summary.includes("режим «план»");
   const where = action.note
     ? action.note
     : action.kind === "command"
       ? planMode
-        ? "Сейчас режим «План»: любая команда — только с твоего согласия."
-        : `В папке «${folder}», без интернета.${canUndo ? " Изменения можно откатить." : ""}`
+        ? tr.ask.planMode
+        : `${tr.ask.folderOffline(folder)}${canUndo ? tr.ask.canUndo : ""}`
       : action.kind === "site"
-        ? "Отправку, покупку, удаление и скачивание подтверждаешь каждый раз."
-        : `В папке «${folder}».${canUndo && action.kind === "fileWrite" ? " Изменения можно откатить." : ""}`;
+        ? tr.ask.eachTime
+        : `${tr.ask.folder(folder)}${canUndo && action.kind === "fileWrite" ? tr.ask.canUndo : ""}`;
   // у адреса правило — на весь сайт: `web:site.kz`
   const site = action.kind === "network" ? action.rule?.replace(/^web:/, "") : undefined;
   const always = [
@@ -80,8 +85,8 @@ export function ApprovalPanel({
       ? [
           {
             key: "always",
-            label: site ? `Весь ${site} всегда в этой папке` : "Всегда в этой папке",
-            hint: `запомню правило «${action.rule}»`,
+            label: site ? tr.ask.siteAlways(site) : tr.ask.always,
+            hint: tr.ask.rule(action.rule),
             onSelect: () => answer("acceptAlways"),
           },
         ]
@@ -92,8 +97,8 @@ export function ApprovalPanel({
       : [
           {
             key: "session",
-            label: site ? `Весь ${site} в этом треде` : "Только в этом треде",
-            hint: "до перезапуска агента",
+            label: site ? tr.ask.siteSession(site) : tr.ask.session,
+            hint: tr.ask.sessionHint,
             onSelect: () => answer("acceptForSession"),
           },
         ]),
@@ -108,12 +113,12 @@ export function ApprovalPanel({
           <h2>{kind.title}</h2>
           <p>
             {where}
-            {more ? ` Следом ещё запросов: ${more}.` : ""}
+            {more ? tr.ask.more(more) : ""}
           </p>
         </div>
         {action.kind === "site" && onShowPage ? (
           <button type="button" className="text-btn strong ask-page" onClick={onShowPage}>
-            <Icon name="eye" size={15} /> Показать страницу
+            <Icon name="eye" size={15} /> {tr.ask.showPage}
           </button>
         ) : null}
       </header>
@@ -125,14 +130,14 @@ export function ApprovalPanel({
           {kind.ok} <kbd>Enter</kbd>
         </button>
         {action.once ? null : (
-          <Menu className="btn btn-outline" up items={always} title="Больше не спрашивать о таком">
-            {site ? "Весь сайт" : action.rule ? "Всегда в папке" : "Всегда в треде"}{" "}
+          <Menu className="btn btn-outline" up items={always} title={tr.ask.stopAsking}>
+            {site ? tr.ask.wholeSite : action.rule ? tr.ask.alwaysFolder : tr.ask.alwaysThread}{" "}
             <Icon name="down" size={12} />
           </Menu>
         )}
         <span className="spacer" />
         <button type="button" className="btn btn-quiet" onClick={() => answer("decline")}>
-          Отказать <kbd>Esc</kbd>
+          {tr.ask.decline} <kbd>Esc</kbd>
         </button>
       </div>
     </section>
@@ -145,13 +150,13 @@ export function QuestionPanel({ request, store }: { request: QuestionRequest; st
   const answer = (a: { answer?: string; skipped?: boolean }) =>
     store.answerQuestion(request.threadId, request.requestId, a);
   return (
-    <section className="ask question" aria-label="Вопрос агента">
+    <section className="ask question" aria-label={tr.ask.question}>
       <header>
         <span className="ask-tile">
           <Icon name="ask" size={19} />
         </span>
         <div>
-          <p>Агент спрашивает</p>
+          <p>{tr.ask.asks}</p>
           <h2>{request.question}</h2>
         </div>
       </header>
@@ -174,14 +179,14 @@ export function QuestionPanel({ request, store }: { request: QuestionRequest; st
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Свой ответ"
-          aria-label="Ответ агенту"
+          placeholder={tr.ask.ownAnswer}
+          aria-label={tr.ask.answerLabel}
         />
         <button type="submit" className="btn btn-ask" disabled={!text.trim()}>
-          Ответить
+          {tr.ask.answer}
         </button>
         <button type="button" className="btn btn-quiet" onClick={() => answer({ skipped: true })}>
-          Пусть решит сам
+          {tr.ask.skip}
         </button>
       </form>
     </section>
@@ -198,8 +203,7 @@ export function AnsweredQuestion({ item }: { item: Extract<Item, { type: "toolCa
     // аргументы ещё приходят
   }
   const a = item.metadata?.answer;
-  const result =
-    typeof a === "string" ? a : item.status === "completed" ? "Без ответа: агент решил сам" : "Вопрос снят";
+  const result = typeof a === "string" ? a : item.status === "completed" ? tr.ask.skipped : tr.ask.dropped;
   return (
     <div className="qa">
       <Icon name="ask" size={15} />

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Icon, Spinner } from "./icons.js";
 import { openMic } from "./mic.js";
+import { tr } from "./texts/index.js";
 import { showError, showInfo, showNews } from "./ui.js";
 import { LEVELS, recordTime, Voice } from "./voice.js";
 
@@ -13,7 +14,7 @@ export const voice = bridge
       info: showInfo,
       error: (text, need) =>
         need === "permission"
-          ? showNews(text, { label: "Открыть настройки", run: () => bridge.settings() })
+          ? showNews(text, { label: tr.voice.settings, run: () => bridge.settings() })
           : showError(text),
     })
   : null;
@@ -24,39 +25,39 @@ export function VoiceBar({ voice, draftKey }: { voice: Voice; draftKey: string }
   if (s.step === "idle" || s.key !== draftKey) return null;
   if (s.step === "asking")
     return (
-      <section className="voice-bar" aria-label="Запись">
+      <section className="voice-bar" aria-label={tr.voice.label}>
         <span className="voice-text" role="status">
-          {s.problem ?? `Запись ${recordTime(s.seconds)}. Вставить текстом или вложить файлом?`}
+          {s.problem ?? tr.voice.ask(recordTime(s.seconds))}
         </span>
         <div className="voice-end">
-          <button type="button" className="chip" title="Удалить запись" onClick={() => voice.drop()}>
-            Удалить
+          <button type="button" className="chip" title={tr.voice.dropHint} onClick={() => voice.drop()}>
+            {tr.common.remove}
           </button>
           <button
             type="button"
             className="btn"
-            title="Агент получит саму запись и послушает её"
+            title={tr.voice.asFileHint}
             onClick={() => void voice.attachFile()}
           >
-            Файлом
+            {tr.voice.asFile}
           </button>
           <button
             type="button"
             className="btn btn-primary"
-            title="Распознать и вставить в поле"
+            title={tr.voice.asTextHint}
             onClick={() => void voice.recognize()}
           >
-            {s.problem ? "Ещё раз" : "Текстом"}
+            {s.problem ? tr.voice.again : tr.voice.asText}
           </button>
         </div>
       </section>
     );
   const recording = s.step === "recording";
   return (
-    <section className="voice-bar" aria-label="Запись">
+    <section className="voice-bar" aria-label={tr.voice.label}>
       {recording ? <span className="voice-dot" /> : <Spinner />}
       <span className="voice-text" role="status">
-        {recording ? "Запись" : s.step === "starting" ? "Включаю микрофон…" : "Распознаю…"}
+        {recording ? tr.voice.label : s.step === "starting" ? tr.voice.starting : tr.voice.recognizing}
       </span>
       {recording ? (
         <>
@@ -76,17 +77,17 @@ export function VoiceBar({ voice, draftKey }: { voice: Voice; draftKey: string }
         </>
       ) : null}
       <div className="voice-end">
-        <button type="button" className="chip" title="Отменить — Esc" onClick={() => voice.cancel()}>
-          Отмена
+        <button type="button" className="chip" title={tr.voice.cancelHint} onClick={() => voice.cancel()}>
+          {tr.common.cancel}
         </button>
         {recording ? (
           <button
             type="button"
             className="btn btn-primary"
-            title="Закончить — Enter"
+            title={tr.voice.finishHint}
             onClick={() => voice.finish()}
           >
-            <Icon name="check" size={15} /> Готово
+            <Icon name="check" size={15} /> {tr.voice.finish}
           </button>
         ) : null}
       </div>

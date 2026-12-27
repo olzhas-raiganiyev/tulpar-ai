@@ -12,6 +12,7 @@ import {
   ServerRequests,
   type ServerResult,
 } from "./methods.js";
+import { tr } from "./texts/index.js";
 
 /**
  * Клиент JSON-RPC 2.0 для UI, CLI и тестов. Не зависит от Node и DOM: транспорт — любой
@@ -75,14 +76,14 @@ export class RpcClient {
   }
 
   request<M extends ClientMethod>(method: M, params: ClientParams<M>): Promise<ClientResult<M>> {
-    if (this.closed) return Promise.reject(new RpcClientError(ErrorCode.Internal, "Соединение закрыто"));
+    if (this.closed) return Promise.reject(new RpcClientError(ErrorCode.Internal, tr.link.closed));
     const id = this.nextId++;
     return new Promise<ClientResult<M>>((resolve, reject) => {
       const timer =
         this.timeoutMs > 0
           ? setTimeout(() => {
               this.pending.delete(id);
-              reject(new RpcClientError(ErrorCode.Internal, `Таймаут запроса ${method}`));
+              reject(new RpcClientError(ErrorCode.Internal, tr.link.timeout(method)));
             }, this.timeoutMs)
           : undefined;
       this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer });
@@ -118,7 +119,7 @@ export class RpcClient {
 
   close(): void {
     this.transport.close();
-    this.shutdown("закрыто клиентом");
+    this.shutdown(tr.link.byClient);
   }
 
   private receive(text: string): void {
@@ -151,13 +152,13 @@ export class RpcClient {
     if (p.timer) clearTimeout(p.timer);
     if (msg.error) {
       const e = msg.error as { code?: number; message?: string; data?: unknown };
-      p.reject(new RpcClientError(e.code ?? ErrorCode.Internal, e.message ?? "ошибка", e.data));
+      p.reject(new RpcClientError(e.code ?? ErrorCode.Internal, e.message ?? tr.link.error, e.data));
       return;
     }
     if (this.validate) {
       const r = parseClientResult(p.method, msg.result);
       if (!r.ok) {
-        p.reject(new RpcClientError(ErrorCode.Internal, `Неверный ответ ${p.method}: ${r.error}`));
+        p.reject(new RpcClientError(ErrorCode.Internal, tr.link.badReply(p.method, r.error)));
         return;
       }
       p.resolve(r.value);
@@ -170,13 +171,13 @@ export class RpcClient {
       if (!this.closed) this.transport.send(JSON.stringify({ jsonrpc: "2.0", id, ...body }));
     };
     if (!handler || !Object.hasOwn(ServerRequests, method)) {
-      reply({ error: { code: ErrorCode.MethodNotFound, message: `Клиент не обрабатывает ${method}` } });
+      reply({ error: { code: ErrorCode.MethodNotFound, message: tr.link.unknown(method) } });
       return;
     }
     const schema = ServerRequests[method as ServerRequestMethod];
     const parsed = schema.params.safeParse(params);
     if (!parsed.success) {
-      reply({ error: { code: ErrorCode.InvalidParams, message: "Неверные параметры" } });
+      reply({ error: { code: ErrorCode.InvalidParams, message: tr.link.badParams } });
       return;
     }
     try {
@@ -192,7 +193,7 @@ export class RpcClient {
     this.closed = true;
     for (const p of this.pending.values()) {
       if (p.timer) clearTimeout(p.timer);
-      p.reject(new RpcClientError(ErrorCode.Internal, `Соединение закрыто: ${reason}`));
+      p.reject(new RpcClientError(ErrorCode.Internal, tr.link.closedWhy(reason)));
     }
     this.pending.clear();
     for (const cb of this.closeHandlers) cb(reason);
@@ -215,7 +216,7 @@ export function webSocketTransport(ws: WebSocketLike): Transport {
     send: (text) => ws.send(text),
     onMessage: (cb) =>
       ws.addEventListener("message", (ev) => cb(typeof ev.data === "string" ? ev.data : String(ev.data))),
-    onClose: (cb) => ws.addEventListener("close", (ev) => cb(ev.reason || "соединение закрыто")),
+    onClose: (cb) => ws.addEventListener("close", (ev) => cb(ev.reason || tr.link.noReason)),
     close: () => ws.close(1000, "bye"),
   };
 }
@@ -225,12 +226,12 @@ type WebSocketCtor = new (url: string) => WebSocketLike;
 /** Открывает WebSocket и ждёт соединения. Тикет демона передаётся в URL (`?ticket=`). */
 export function connectWebSocket(url: string, Impl?: WebSocketCtor, timeoutMs = 5000): Promise<Transport> {
   const Ctor = Impl ?? (globalThis as unknown as { WebSocket?: WebSocketCtor }).WebSocket;
-  if (!Ctor) return Promise.reject(new Error("WebSocket недоступен в этой среде"));
+  if (!Ctor) return Promise.reject(new Error(tr.link.noSocket));
   return new Promise((resolve, reject) => {
     const ws = new Ctor(url);
     const timer = setTimeout(() => {
       ws.close();
-      reject(new Error(`Не удалось подключиться к ${url.replace(/ticket=[^&]+/, "ticket=…")}`));
+      reject(new Error(tr.link.cannot(url.replace(/ticket=[^&]+/, "ticket=…"))));
     }, timeoutMs);
     ws.addEventListener("open", () => {
       clearTimeout(timer);
@@ -238,7 +239,7 @@ export function connectWebSocket(url: string, Impl?: WebSocketCtor, timeoutMs = 
     });
     ws.addEventListener("error", () => {
       clearTimeout(timer);
-      reject(new Error(`Ошибка соединения с ${url.replace(/ticket=[^&]+/, "ticket=…")}`));
+      reject(new Error(tr.link.failed(url.replace(/ticket=[^&]+/, "ticket=…"))));
     });
   });
 }

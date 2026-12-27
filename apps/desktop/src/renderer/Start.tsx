@@ -6,6 +6,7 @@ import { baseName, groupThreads, shortFolder, threadTitle } from "./format.js";
 import { Icon } from "./icons.js";
 import { savedEffort, saveEffort } from "./prefs.js";
 import { ThreadStatus } from "./Sidebar.js";
+import { tr } from "./texts/index.js";
 import { Dialog, Menu, showError, useNow } from "./ui.js";
 
 const FOLDER_KEY = "harness.folder";
@@ -39,17 +40,15 @@ export function Start({
   return (
     <section className="start">
       <div className="start-body">
-        <h1>{cwd ? `Что сделаем в папке «${baseName(cwd)}»?` : "С какой папкой поработаем?"}</h1>
+        <h1>{cwd ? tr.start.inFolder(baseName(cwd)) : tr.start.noFolder}</h1>
         <Composer
           draftKey="new"
           tall
           busy={false}
           disabled={snap.status !== "online"}
-          blocked={cwd ? undefined : "Сначала выбери папку"}
+          blocked={cwd ? undefined : tr.start.needFolder}
           store={store}
-          placeholder={
-            mode === "plan" ? "Что спланировать? Файлы агент не изменит" : "Опиши задачу или перетащи файлы"
-          }
+          placeholder={mode === "plan" ? tr.chat.planAsk : tr.start.ask}
           mode={mode}
           onMode={setMode}
           web={web}
@@ -81,26 +80,26 @@ export function Start({
               <FolderMenu cwd={cwd} recent={recent} onPick={pick} />
               <Menu
                 className="chip"
-                title="Где агент меняет файлы"
+                title={tr.start.where}
                 items={[
                   {
                     key: "folder",
-                    label: "Прямо в папке",
-                    hint: "изменения видны сразу, их можно откатить",
+                    label: tr.start.folder,
+                    hint: tr.start.folderHint,
                     checked: !worktree,
                     onSelect: () => setWorktree(false),
                   },
                   {
                     key: "branch",
-                    label: "В отдельной ветке",
-                    hint: "для git-проектов: папка не изменится, пока не сольёшь",
+                    label: tr.start.branch,
+                    hint: tr.start.branchHint,
                     checked: worktree,
                     onSelect: () => setWorktree(true),
                   },
                 ]}
               >
                 <Icon name="branch" size={15} />
-                <span className="chip-text">{worktree ? "В отдельной ветке" : "Прямо в папке"}</span>
+                <span className="chip-text">{worktree ? tr.start.branch : tr.start.folder}</span>
                 <Icon name="down" size={12} />
               </Menu>
             </>
@@ -108,7 +107,7 @@ export function Start({
         />
         {snap.threads.length ? (
           <div className="continue">
-            <h2>Продолжить</h2>
+            <h2>{tr.start.goOn}</h2>
             {snap.threads.slice(0, 3).map((t) => (
               <button type="button" key={t.id} onClick={() => onOpen(t.id)}>
                 <span className="thread-title">{threadTitle(t, snap.info[t.id])}</span>
@@ -146,7 +145,7 @@ export function FolderMenu({
     <>
       <Menu
         className={cwd ? "chip on" : "chip"}
-        title={cwd ?? "Папка, где будет работать агент"}
+        title={cwd ?? tr.start.folderTitle}
         items={[
           ...folders.map((f) => ({
             key: f,
@@ -155,19 +154,19 @@ export function FolderMenu({
             checked: f === cwd,
             onSelect: () => take(f),
           })),
-          { key: "+", label: "Выбрать другую папку…", onSelect: () => void choose() },
+          { key: "+", label: tr.start.otherFolder, onSelect: () => void choose() },
         ]}
       >
         <Icon name="folder" size={15} />
-        <span className="chip-text">{cwd ? baseName(cwd) : "Выбрать папку"}</span>
+        <span className="chip-text">{cwd ? baseName(cwd) : tr.start.chooseFolder}</span>
         <Icon name="down" size={12} />
       </Menu>
       {typing ? (
-        <Dialog label="Папка" onClose={() => setTyping(false)}>
+        <Dialog label={tr.start.pathLabel} onClose={() => setTyping(false)}>
           <div className="path-form">
-            <input ref={path} autoFocus placeholder="/полный/путь/к/папке" aria-label="Папка" />
+            <input ref={path} autoFocus placeholder={tr.start.pathHint} aria-label={tr.start.pathLabel} />
             <button type="button" className="btn" onClick={() => take(path.current?.value.trim())}>
-              Выбрать
+              {tr.start.choose}
             </button>
           </div>
         </Dialog>

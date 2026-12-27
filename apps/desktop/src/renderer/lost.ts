@@ -1,5 +1,5 @@
 import type { Item } from "@harness/protocol";
-import { plural } from "./format.js";
+import { tr } from "./texts/index.js";
 
 /** Пропавшие файлы (BUG-033): что команда удалила или затёрла без копии. Без React. */
 
@@ -42,15 +42,6 @@ export function lostInTurn(items: Item[]): Lost | null {
 
 /** «Удалены 10 файлов», «Затёрт 1 файл»; вперемешку — «Пропали 3 файла». */
 export function lostTitle({ count, files }: Lost): string {
-  const one = count % 10 === 1 && count % 100 !== 11;
-  const kinds = new Set(files.map((f) => f.kind));
-  const [single, many] =
-    kinds.size !== 1
-      ? ["Пропал", "Пропали"]
-      : {
-          deleted: ["Удалён", "Удалены"],
-          overwritten: ["Затёрт", "Затёрты"],
-          emptied: ["Опустел", "Опустели"],
-        }[[...kinds][0] as Lost["files"][number]["kind"]];
-  return `${one ? single : many} ${plural(count, "файл", "файла", "файлов")}`;
+  const [kind, ...others] = new Set(files.map((f) => f.kind));
+  return tr.lost[kind && !others.length ? kind : "mixed"](count);
 }

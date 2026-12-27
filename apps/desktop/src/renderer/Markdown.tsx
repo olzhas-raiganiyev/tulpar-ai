@@ -2,6 +2,7 @@ import { type ComponentProps, memo, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Icon } from "./icons.js";
+import { tr } from "./texts/index.js";
 import { copyText } from "./ui.js";
 
 /**
@@ -22,7 +23,9 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
             ) : (
               <span>{children}</span>
             ),
-          img: ({ alt, src }) => <span className="muted">[картинка: {alt || String(src ?? "")}]</span>,
+          img: ({ alt, src }) => (
+            <span className="muted">{tr.markdown.picture(alt || String(src ?? ""))}</span>
+          ),
           table: ({ children }) => (
             <div className="md-table">
               <table>{children}</table>
@@ -45,7 +48,13 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
   return (
     <div className="md-code">
       <pre ref={ref}>{children}</pre>
-      <button type="button" className="icon-btn" title="Скопировать" aria-label="Скопировать" onClick={copy}>
+      <button
+        type="button"
+        className="icon-btn"
+        title={tr.common.copy}
+        aria-label={tr.common.copy}
+        onClick={copy}
+      >
         <Icon name="copy" size={15} />
       </button>
     </div>

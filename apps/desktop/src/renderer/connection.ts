@@ -35,6 +35,7 @@ import {
   type ThreadView,
 } from "./state.js";
 import type { TermBridge } from "./terminal.js";
+import { tr } from "./texts/index.js";
 import type { VoiceBridge } from "./voice.js";
 
 type Answer = { answer?: string; skipped?: boolean };
@@ -187,7 +188,7 @@ export class HarnessStore {
 
   private async connectOnce(): Promise<void> {
     const info = window.harness ? await window.harness.connection() : infoFromUrl();
-    if (!info) throw new Error("Нет адреса демона: запусти через Electron или открой с ?ws=…&ticket=…");
+    if (!info) throw new Error(tr.link.noAddress);
     const sep = info.url.includes("?") ? "&" : "?";
     const client = new RpcClient(
       await connectWebSocket(`${info.url}${sep}ticket=${encodeURIComponent(info.ticket)}`),
@@ -217,7 +218,7 @@ export class HarnessStore {
       this.resolvers.clear();
       this.answers.clear();
       this.early.clear();
-      this.set({ status: "reconnecting", error: "Связь с демоном потеряна" });
+      this.set({ status: "reconnecting", error: tr.link.lost });
       void this.start();
     });
     this.client = client;
@@ -291,7 +292,7 @@ export class HarnessStore {
   /** worktree треда (P2-09): status / merge / remove / keep. */
   async worktree(action: "status" | "merge" | "remove" | "keep") {
     const id = this.snap.currentId;
-    if (!id) throw new Error("Тред не выбран");
+    if (!id) throw new Error(tr.link.noThread);
     const r = await this.need().request("thread/worktree", { threadId: id, action });
     await this.refreshThreads();
     return r;
@@ -428,7 +429,7 @@ export class HarnessStore {
   async resend(itemId: string, text: string, files: boolean): Promise<string | undefined> {
     const id = this.snap.currentId;
     const item = id ? this.snap.views[id]?.items[itemId]?.item : undefined;
-    if (!id || item?.type !== "userMessage") throw new Error("Сообщения уже нет в переписке");
+    if (!id || item?.type !== "userMessage") throw new Error(tr.link.noMessage);
     const attachments = item.attachments ?? [];
     const { warning } = await this.need().request("thread/rewind", { threadId: id, itemId, files });
     try {
@@ -456,14 +457,14 @@ export class HarnessStore {
   /** Review (P2-06): изменения файлов за ход. */
   review(turnId: string) {
     const id = this.snap.currentId;
-    if (!id) throw new Error("Тред не выбран");
+    if (!id) throw new Error(tr.link.noThread);
     return this.need().request("review/turn", { threadId: id, turnId });
   }
 
   /** Откатить файлы хода (без paths — весь ход) к состоянию до хода. */
   revert(turnId: string, paths?: string[]) {
     const id = this.snap.currentId;
-    if (!id) throw new Error("Тред не выбран");
+    if (!id) throw new Error(tr.link.noThread);
     return this.need().request("review/revert", { threadId: id, turnId, ...(paths ? { paths } : {}) });
   }
 
@@ -595,7 +596,7 @@ export class HarnessStore {
   }
 
   private need(): RpcClient {
-    if (!this.client) throw new Error("Нет связи с демоном");
+    if (!this.client) throw new Error(tr.link.none);
     return this.client;
   }
 }

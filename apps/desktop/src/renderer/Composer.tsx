@@ -1,4 +1,4 @@
-import type { AgentMode, ReasoningEffort, TurnMode } from "@harness/protocol";
+import { type AgentMode, num, type ReasoningEffort, type TurnMode } from "@harness/protocol";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -17,6 +17,7 @@ import { ipcErrorMessage } from "./errors.js";
 import { FileChip } from "./Files.js";
 import { EFFORTS, speedText } from "./format.js";
 import { Icon } from "./icons.js";
+import { tr } from "./texts/index.js";
 import { Menu, showError, showInfo, useAutoHeight } from "./ui.js";
 import { VoiceBar, voice } from "./VoiceBar.js";
 import { insertSaid } from "./voice.js";
@@ -213,7 +214,7 @@ export function Composer({
     try {
       await onSend(t, how, sent, many);
       setAsked(false);
-      if (busy && how === "steer") showInfo("Передал агенту: учтёт на следующем шаге");
+      if (busy && how === "steer") showInfo(tr.composer.steered);
     } catch (e) {
       setText((now) => now || t);
       setFiles(sent);
@@ -231,9 +232,9 @@ export function Composer({
   };
   return (
     <div className={`composer${tall ? " tall" : ""}`}>
-      {dropping ? <div className="drop-hint">Отпусти, чтобы вложить файлы</div> : null}
+      {dropping ? <div className="drop-hint">{tr.composer.drop}</div> : null}
       {files.length ? (
-        <section className="file-chips" aria-label="Вложения">
+        <section className="file-chips" aria-label={tr.composer.attachments}>
           {files.map((p) => (
             <FileChip key={p} path={p} onRemove={() => setFiles((have) => have.filter((x) => x !== p))} />
           ))}
@@ -245,10 +246,10 @@ export function Composer({
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKey}
         onPaste={onPaste}
-        placeholder={files.length ? "Что сделать с файлами?" : placeholder}
+        placeholder={files.length ? tr.composer.filesAsk : placeholder}
         rows={1}
         disabled={disabled}
-        aria-label="Сообщение агенту"
+        aria-label={tr.composer.message}
       />
       {voice ? <VoiceBar voice={voice} draftKey={draftKey} /> : null}
       {options ? <div className="composer-row">{options}</div> : null}
@@ -258,8 +259,8 @@ export function Composer({
             type="button"
             className="icon-btn"
             disabled={disabled}
-            title="Вложить файлы: документы, картинки, звук, видео. Можно перетащить или вставить"
-            aria-label="Вложить файлы"
+            title={tr.composer.attachHint}
+            aria-label={tr.composer.attach}
             onClick={() => void bridge.pick().then(attach, showError)}
           >
             <Icon name="plus" size={18} />
@@ -270,10 +271,8 @@ export function Composer({
             type="button"
             className={recording === "recording" ? "icon-btn mic-btn on" : "icon-btn mic-btn"}
             disabled={disabled || (recording !== "idle" && recording !== "recording")}
-            title={
-              recording === "recording" ? "Закончить запись" : "Надиктовать: речь распознаётся на этом Mac"
-            }
-            aria-label={recording === "recording" ? "Закончить запись" : "Надиктовать"}
+            title={recording === "recording" ? tr.composer.finishRecord : tr.composer.dictateHint}
+            aria-label={recording === "recording" ? tr.composer.finishRecord : tr.composer.dictate}
             onClick={dictate}
           >
             <Icon name="mic" size={18} />
@@ -282,26 +281,26 @@ export function Composer({
         <Menu
           className="chip"
           disabled={disabled}
-          title="Режим агента"
+          title={tr.composer.mode}
           up={!tall}
           items={[
             {
               key: "build",
-              label: "Сборка",
-              hint: "агент меняет файлы и запускает команды",
+              label: tr.composer.build,
+              hint: tr.composer.buildHint,
               checked: mode === "build",
               onSelect: () => onMode("build"),
             },
             {
               key: "plan",
-              label: "План",
-              hint: "только изучает и пишет план",
+              label: tr.composer.plan,
+              hint: tr.composer.planHint,
               checked: mode === "plan",
               onSelect: () => onMode("plan"),
             },
           ]}
         >
-          {mode === "plan" ? "План" : "Сборка"} <Icon name="down" size={12} />
+          {mode === "plan" ? tr.composer.plan : tr.composer.build} <Icon name="down" size={12} />
         </Menu>
         <WebChip on={web} disabled={disabled} onChange={onWeb} />
         {council ? <CouncilChip on={asked} disabled={disabled} onChange={setAsked} /> : null}
@@ -315,10 +314,7 @@ export function Composer({
           {speed || context ? (
             <span className="stats">
               {speed ? (
-                <span
-                  className="speed"
-                  title="С какой скоростью модель писала последний ответ; пока пишет — примерно"
-                >
+                <span className="speed" title={tr.composer.speedHint}>
                   {speedText(speed)}
                 </span>
               ) : null}
@@ -330,10 +326,10 @@ export function Composer({
               type="button"
               className="chip"
               disabled={!ready}
-              title="Отправить, когда агент закончит"
+              title={tr.composer.queueHint}
               onClick={() => void send("queue")}
             >
-              В очередь
+              {tr.composer.queue}
             </button>
           ) : null}
           {!busy || text.trim() ? (
@@ -341,8 +337,8 @@ export function Composer({
               type="button"
               className="round-btn"
               disabled={!ready}
-              title={busy ? "Уточнить по ходу — Enter" : (blocked ?? "Отправить — Enter")}
-              aria-label={busy ? "Уточнить по ходу" : "Отправить"}
+              title={busy ? tr.composer.steerHint : (blocked ?? tr.composer.sendHint)}
+              aria-label={busy ? tr.composer.steer : tr.composer.send}
               onClick={() => void send(busy ? "steer" : "queue")}
             >
               <Icon name="up" size={17} width={1.8} />
@@ -352,8 +348,8 @@ export function Composer({
             <button
               type="button"
               className="round-btn"
-              title="Остановить агента"
-              aria-label="Остановить"
+              title={tr.composer.stopHint}
+              aria-label={tr.composer.stop}
               onClick={onStop}
             >
               <Icon name="stop" />
@@ -380,17 +376,13 @@ export function WebChip({
       type="button"
       className={on ? "chip web-chip lit" : "chip web-chip"}
       disabled={disabled}
-      aria-label="Интернет"
+      aria-label={tr.composer.web}
       aria-pressed={on}
-      title={
-        on
-          ? "Агент может искать в интернете, читать сайты и действовать на них. Нажми, чтобы выключить"
-          : "Разрешить агенту искать в интернете, читать сайты и действовать на них"
-      }
+      title={on ? tr.composer.webOnHint : tr.composer.webOffHint}
       onClick={() => onChange(!on)}
     >
       <Icon name="globe" size={15} />
-      <span className="chip-text">Интернет</span>
+      <span className="chip-text">{tr.composer.web}</span>
     </button>
   );
 }
@@ -410,17 +402,13 @@ function CouncilChip({
       type="button"
       className={on ? "chip web-chip lit" : "chip web-chip"}
       disabled={disabled}
-      aria-label="Консилиум"
+      aria-label={tr.composer.council}
       aria-pressed={on}
-      title={
-        on
-          ? "На это сообщение модель ответит трижды и сведёт ответы в один. Нажми, чтобы выключить"
-          : "Для трудного вопроса: модель ответит трижды и сведёт ответы в один. Дольше обычного в несколько раз"
-      }
+      title={on ? tr.composer.councilOnHint : tr.composer.councilOffHint}
       onClick={() => onChange(!on)}
     >
       <Icon name="council" size={15} />
-      <span className="chip-text">Консилиум</span>
+      <span className="chip-text">{tr.composer.council}</span>
     </button>
   );
 }
@@ -441,8 +429,8 @@ export function ThinkingChip({
   return (
     <Menu
       className={effort === "none" ? "chip think-chip" : "chip think-chip lit"}
-      label={`Рассуждения: ${EFFORTS[effort].label.toLowerCase()}`}
-      title="Сколько модель думает перед ответом и каждым действием"
+      label={tr.composer.thinking(EFFORTS[effort].label)}
+      title={tr.composer.thinkingHint}
       up={up}
       items={efforts.map((e) => ({
         key: e,
@@ -464,11 +452,11 @@ function ContextRing({ used, window }: { used: number; window: number }) {
   const part = Math.min(1, used / window);
   const pct = Math.max(1, Math.round(part * 100));
   const length = 2 * Math.PI * 6;
-  const n = (x: number) => x.toLocaleString("ru");
+
   return (
     <span
       className={`context${pct >= 90 ? " full" : ""}`}
-      title={`Контекст: ${n(used)} из ${n(window)} токенов. Когда места станет мало, агент сожмёт начало разговора сам`}
+      title={tr.composer.context(num(used), num(window))}
     >
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="2">
         <circle className="spinner-track" cx="8" cy="8" r="6" />

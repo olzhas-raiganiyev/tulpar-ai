@@ -10,6 +10,7 @@ import {
 } from "react";
 import { type Box, overlap } from "./browser.js";
 import { Icon, type IconName } from "./icons.js";
+import { tr } from "./texts/index.js";
 import { showError } from "./ui.js";
 
 /** Панель рядом с чатом: рамка, ширина, вкладки. Внутри — браузер агента (P5-06) или документ (U-04). */
@@ -52,8 +53,7 @@ export function SideButtons({
   onFull,
   onClose,
 }: {
-  /** Что в панели, в винительном падеже: «браузер». */
-  what: string;
+  /** Что в панели. */ what: keyof typeof tr.side.fullHint;
   full: boolean;
   onFull: () => void;
   onClose: () => void;
@@ -63,8 +63,8 @@ export function SideButtons({
       <button
         type="button"
         className="icon-btn"
-        aria-label={full ? "Вернуть чат" : "На весь чат"}
-        title={full ? "Вернуть чат на место" : `Развернуть ${what} на место чата`}
+        aria-label={full ? tr.side.toChat : tr.side.full}
+        title={full ? tr.side.toChatHint : tr.side.fullHint[what]}
         onClick={onFull}
       >
         <Icon name={full ? "shrink" : "expand"} />
@@ -72,8 +72,8 @@ export function SideButtons({
       <button
         type="button"
         className="icon-btn"
-        aria-label="Закрыть панель"
-        title="Закрыть панель"
+        aria-label={tr.side.close}
+        title={tr.side.close}
         onClick={onClose}
       >
         <Icon name="x" />
@@ -104,9 +104,9 @@ export function ChatNews({
     else if (busy) setWorked(true);
   }, [full, busy]);
   const news = asking
-    ? { text: "Агент ждёт ответа в чате.", go: "К вопросу" }
+    ? { text: tr.side.asking, go: tr.side.toQuestion }
     : full && worked && !busy
-      ? { text: "Агент закончил, ответ — в чате.", go: "К ответу" }
+      ? { text: tr.side.finished, go: tr.side.toAnswer }
       : null;
   return news ? (
     <div className={full ? "browser-ask shown" : "browser-ask"}>
@@ -146,7 +146,7 @@ export function SideTabs({ tabs }: { tabs: SideTab[] }) {
     row.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   };
   return (
-    <div className="side-tabs" role="tablist" aria-label="Панель" ref={row} onKeyDown={onKey}>
+    <div className="side-tabs" role="tablist" aria-label={tr.side.label} ref={row} onKeyDown={onKey}>
       {tabs.map((t) => (
         <span key={t.key} className={t.on ? "side-tab on" : "side-tab"}>
           <button
@@ -165,7 +165,7 @@ export function SideTabs({ tabs }: { tabs: SideTab[] }) {
             <button
               type="button"
               className="side-tab-x"
-              aria-label={`Закрыть «${t.name}»`}
+              aria-label={tr.side.closeTab(t.name)}
               onClick={t.onClose}
             >
               <Icon name="x" size={12} />
@@ -235,11 +235,11 @@ function Grip({
       style={style}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Ширина панели"
+      aria-label={tr.side.width}
       aria-valuenow={width ?? undefined}
       aria-valuemin={NARROWEST}
       tabIndex={0}
-      title="Потяни, чтобы изменить ширину. Двойной щелчок — как было"
+      title={tr.side.widthHint}
       onPointerDown={start}
       onDoubleClick={() => save(null)}
       onKeyDown={onKey}

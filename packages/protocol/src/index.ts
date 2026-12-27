@@ -5,6 +5,7 @@ export * from "./events.js";
 export * from "./items.js";
 export * from "./json-schema.js";
 export * from "./jsonrpc.js";
+export * from "./lang.js";
 export * from "./log.js";
 export * from "./log-text.js";
 export * from "./methods.js";

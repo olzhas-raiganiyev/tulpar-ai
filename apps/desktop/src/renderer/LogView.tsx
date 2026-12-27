@@ -1,10 +1,12 @@
 import {
+  chatFact,
   isTrouble,
   type LogBody,
   type LogEntry,
   type LogFilter,
   type LogGroup,
   type LogMessage,
+  locale,
   logFacts,
   logNote,
   logText,
@@ -16,7 +18,8 @@ import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, us
 import type { HarnessStore, Snapshot } from "./connection.js";
 import { threadTitle } from "./format.js";
 import { Icon, type IconName, Spinner } from "./icons.js";
-import { cleanFilter, clock, firstLine, GROUPS, groupDays, joinEntries, logBridge } from "./log.js";
+import { cleanFilter, clock, firstLine, groupDays, joinEntries, logBridge, logGroups } from "./log.js";
+import { tr } from "./texts/index.js";
 import { copyText, Menu, showError, showInfo } from "./ui.js";
 
 /** С чем открыли журнал: из чата — сразу с его записями. */
@@ -110,7 +113,7 @@ export function LogView({
   const rows = useRef<HTMLDivElement>(null);
   const titleOf = (id: string, known?: string) => {
     const t = snap.threads.find((x) => x.id === id);
-    return t ? threadTitle(t, snap.info[id]) : (known ?? "Чат из архива");
+    return t ? threadTitle(t, snap.info[id]) : (known ?? tr.log.archived);
   };
   const days = groupDays(list.entries);
   const move = (e: KeyboardEvent) => {
@@ -125,7 +128,7 @@ export function LogView({
   };
   const save = async () => {
     try {
-      if (await logBridge()?.save(filter)) showInfo("Журнал сохранён. В нём есть тексты переписки");
+      if (await logBridge()?.save(filter)) showInfo(tr.log.saved);
     } catch (e) {
       showError(e);
     }
@@ -135,8 +138,8 @@ export function LogView({
   return (
     <div className={`log${chosen ? " has-record" : ""}`}>
       <div className="log-bar">
-        <fieldset className="segments" aria-label="Какие записи показать">
-          {GROUPS.map((g) => (
+        <fieldset className="segments" aria-label={tr.log.groups}>
+          {logGroups().map((g) => (
             <button
               key={g.label}
               type="button"
@@ -149,11 +152,11 @@ export function LogView({
         </fieldset>
         <Menu
           className={`chip log-chat${threadId ? " on" : ""}`}
-          title="Записи одного чата"
+          title={tr.log.oneChat}
           items={[
             {
               key: "all",
-              label: "Все чаты",
+              label: tr.log.allChats,
               checked: !threadId,
               onSelect: () => setThreadId(undefined),
             },
@@ -168,7 +171,7 @@ export function LogView({
             })),
           ]}
         >
-          <span className="chip-text">{threadId ? titleOf(threadId) : "Все чаты"}</span>
+          <span className="chip-text">{threadId ? titleOf(threadId) : tr.log.allChats}</span>
           <Icon name="down" size={12} />
         </Menu>
         <label className="log-find">
@@ -177,8 +180,8 @@ export function LogView({
             type="search"
             value={typed}
             maxLength={200}
-            placeholder="Найти в записях"
-            aria-label="Найти в записях"
+            placeholder={tr.log.find}
+            aria-label={tr.log.find}
             onChange={(e) => setTyped(e.target.value)}
           />
         </label>
@@ -187,10 +190,10 @@ export function LogView({
             type="button"
             className="btn log-save"
             disabled={!list.entries.length}
-            title={filtered ? "Сохранить то, что сейчас в списке" : "Весь журнал одним текстовым файлом"}
+            title={filtered ? tr.log.saveFound : tr.log.saveAll}
             onClick={() => void save()}
           >
-            Сохранить в файл
+            {tr.log.save}
           </button>
         ) : null}
       </div>
@@ -208,19 +211,15 @@ export function LogView({
           {list.state === "failed" ? <p className="log-hint error">{list.error}</p> : null}
           {list.state === "loading" && online ? (
             <p className="log-hint">
-              <Spinner /> {list.entries.length ? "Ищу раньше…" : "Читаю журнал…"}
+              <Spinner /> {list.entries.length ? tr.log.searching : tr.log.reading}
             </p>
           ) : null}
           {list.state === "ready" && !list.entries.length ? (
-            <p className="log-hint">
-              {filtered
-                ? "Таких записей нет."
-                : "Записей пока нет. Они появятся, как только ты напишешь агенту."}
-            </p>
+            <p className="log-hint">{filtered ? tr.log.notFound : tr.log.empty}</p>
           ) : null}
           {list.next && list.state === "ready" ? (
             <button type="button" className="text-btn log-older" onClick={older}>
-              Показать раньше
+              {tr.log.older}
             </button>
           ) : null}
         </div>
@@ -235,11 +234,8 @@ export function LogView({
           />
         ) : (
           <div className="log-about">
-            <p>Выбери запись слева, и она откроется целиком.</p>
-            <p>
-              Журнал хранится 30 дней и только на этом Mac. Ключи и пароли, которые удалось узнать, заменены
-              на •••.
-            </p>
+            <p>{tr.log.choose}</p>
+            <p>{tr.log.about}</p>
           </div>
         )}
       </div>
@@ -311,8 +307,8 @@ function Record({
   }, [store, id]);
   if (!data)
     return (
-      <section className="log-record" aria-label="Запись">
-        <p className="log-hint">{error || "Открываю…"}</p>
+      <section className="log-record" aria-label={tr.log.record}>
+        <p className="log-hint">{error || tr.log.opening}</p>
       </section>
     );
   const { body } = data;
@@ -320,13 +316,13 @@ function Record({
   const entry = chat ? { ...data.entry, threadTitle: titleOf(chat, data.entry.threadTitle) } : data.entry;
   const request = "request" in entry ? entry.request : undefined;
   return (
-    <section className="log-record" aria-label="Запись">
+    <section className="log-record" aria-label={tr.log.record}>
       <header>
         <button
           type="button"
           className="icon-btn log-back"
-          title="Назад к списку"
-          aria-label="Назад к списку"
+          title={tr.log.back}
+          aria-label={tr.log.back}
           onClick={() => onChoose(undefined)}
         >
           <Icon name="back" />
@@ -336,8 +332,8 @@ function Record({
         <button
           type="button"
           className="icon-btn"
-          title="Скопировать запись"
-          aria-label="Скопировать запись"
+          title={tr.log.copy}
+          aria-label={tr.log.copy}
           onClick={() => copyText(logText(entry, body))}
         >
           <Icon name="copy" />
@@ -345,15 +341,15 @@ function Record({
       </header>
       <dl className="log-facts">
         <div>
-          <dt>Время</dt>
-          <dd>{new Date(entry.at).toLocaleString("ru")}</dd>
+          <dt>{tr.log.time}</dt>
+          <dd>{new Date(entry.at).toLocaleString(locale())}</dd>
         </div>
         {logFacts(entry).map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>
-              {k === "Чат" && chat ? (
-                <button type="button" className="link" title="Открыть чат" onClick={() => onOpen(chat)}>
+              {k === chatFact() && chat ? (
+                <button type="button" className="link" title={tr.log.openChat} onClick={() => onOpen(chat)}>
                   {v}
                 </button>
               ) : (
@@ -365,7 +361,7 @@ function Record({
       </dl>
       {request ? (
         <button type="button" className="text-btn log-request" onClick={() => onChoose(request)}>
-          <Icon name="up" size={14} /> Показать запрос
+          <Icon name="up" size={14} /> {tr.log.showRequest}
         </button>
       ) : null}
       <Body entry={entry} body={body} />
@@ -381,13 +377,13 @@ function Body({ entry, body }: { entry: LogEntry; body: LogBody }) {
     <>
       {messages.length ? (
         <>
-          {old.length ? <h3>Новое в этом запросе</h3> : <h3>Сообщения</h3>}
+          {old.length ? <h3>{tr.log.fresh}</h3> : <h3>{tr.log.messages}</h3>}
           {messages.slice(old.length).map((m, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: у сообщений запроса нет своих id, порядок не меняется
             <Message key={i} message={m} open={m.role !== "system"} />
           ))}
           {old.length ? (
-            <Fold title="Было в прошлых запросах" hint={String(old.length)}>
+            <Fold title={tr.log.before} hint={String(old.length)}>
               {old.map((m, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: см. выше
                 <Message key={i} message={m} open={false} />
@@ -397,7 +393,7 @@ function Body({ entry, body }: { entry: LogEntry; body: LogBody }) {
         </>
       ) : null}
       {body.tools?.length ? (
-        <Fold title="Инструменты, о которых знает модель" hint={String(body.tools.length)}>
+        <Fold title={tr.log.tools} hint={String(body.tools.length)}>
           {body.tools.map((t) => (
             <Fold key={t.name} title={t.name} hint={firstLine(t.description)}>
               <p className="log-prose">{t.description}</p>
@@ -407,38 +403,38 @@ function Body({ entry, body }: { entry: LogEntry; body: LogBody }) {
         </Fold>
       ) : null}
       {body.reasoning ? (
-        <Fold title="Рассуждения" hint={firstLine(body.reasoning)}>
+        <Fold title={tr.log.reasoning} hint={firstLine(body.reasoning)}>
           <p className="log-prose">{body.reasoning}</p>
         </Fold>
       ) : null}
       {body.text ? (
-        <Part title={entry.kind === "answer" ? "Ответ" : "Текст"}>
+        <Part title={entry.kind === "answer" ? tr.log.answer : tr.log.text}>
           <p className="log-prose">{body.text}</p>
         </Part>
       ) : null}
       {body.calls?.map((c, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: порядок вызовов в записи не меняется
-        <Part key={i} title={`Вызов ${c.name}`}>
-          <pre>{prettyArguments(c.arguments) || "без аргументов"}</pre>
+        <Part key={i} title={tr.log.call(c.name)}>
+          <pre>{prettyArguments(c.arguments) || tr.log.noArguments}</pre>
         </Part>
       ))}
       {body.arguments ? (
-        <Part title="Аргументы">
-          <pre>{prettyArguments(body.arguments) || "без аргументов"}</pre>
+        <Part title={tr.log.arguments}>
+          <pre>{prettyArguments(body.arguments) || tr.log.noArguments}</pre>
         </Part>
       ) : null}
       {body.output ? (
-        <Part title="Результат">
+        <Part title={tr.log.output}>
           <pre>{body.output}</pre>
         </Part>
       ) : null}
       {body.files?.length ? (
-        <Part title="Файлы">
+        <Part title={tr.log.files}>
           <pre>{body.files.join("\n")}</pre>
         </Part>
       ) : null}
       {body.stack ? (
-        <Fold title="Где в программе это случилось">
+        <Fold title={tr.log.stack}>
           <pre>{body.stack}</pre>
         </Fold>
       ) : null}

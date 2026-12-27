@@ -1,44 +1,14 @@
-import type { CellValue } from "@harness/protocol";
+import { type CellValue, decimal, locale } from "@harness/protocol";
+import { tr } from "./texts/index.js";
 
-/** Значение ячейки так, как его показал бы русский Excel (U-05). Незнакомый формат — как «Общий». */
+/** Значение ячейки так, как его показал бы Excel на языке окна (U-05). Незнакомый формат — как «Общий». */
 
 const DAY = 86_400_000;
-const MONTHS = [
-  "январь",
-  "февраль",
-  "март",
-  "апрель",
-  "май",
-  "июнь",
-  "июль",
-  "август",
-  "сентябрь",
-  "октябрь",
-  "ноябрь",
-  "декабрь",
-];
-const OF_MONTH = [
-  "января",
-  "февраля",
-  "марта",
-  "апреля",
-  "мая",
-  "июня",
-  "июля",
-  "августа",
-  "сентября",
-  "октября",
-  "ноября",
-  "декабря",
-];
-const DAYS = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
-const SHORT_DAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
-
 type Part = { text: string } | { code: string };
 
 export function formatCell(v: CellValue, format = "General", epoch1904 = false): string {
   if (v === null) return "";
-  if (typeof v === "boolean") return v ? "ИСТИНА" : "ЛОЖЬ";
+  if (typeof v === "boolean") return v ? tr.sheet.yes : tr.sheet.no;
   const sections = split(format);
   if (typeof v === "string") {
     const own = sections[3] ?? (sections.length === 1 && format.includes("@") ? format : undefined);
@@ -59,11 +29,11 @@ export function formatCell(v: CellValue, format = "General", epoch1904 = false):
   return number(Math.abs(v), section, minus);
 }
 
-/** «Общий»: до 11 значащих цифр, запятая. */
+/** «Общий»: до 11 значащих цифр. */
 export function general(v: number): string {
   const n = Number(v.toPrecision(11));
   const big = n !== 0 && (Math.abs(n) >= 1e15 || Math.abs(n) < 1e-9);
-  return (big ? n.toExponential().replace("e", "E") : String(n)).replace(".", ",");
+  return decimal(big ? n.toExponential().replace("e", "E") : String(n));
 }
 
 function split(format: string): string[] {
@@ -126,15 +96,15 @@ function number(v: number, section: Part[], minus: boolean): string {
   let shown: string;
   if (exponent > first) {
     const [m = "", e = "0"] = n.toExponential(max).split("e");
-    shown = `${m.replace(".", ",")}E${e.startsWith("-") ? "-" : "+"}${e.replace(/^[+-]/, "").padStart(2, "0")}`;
+    shown = `${decimal(m)}E${e.startsWith("-") ? "-" : "+"}${e.replace(/^[+-]/, "").padStart(2, "0")}`;
   } else {
-    shown = Number(n.toPrecision(15)).toLocaleString("ru-RU", {
+    shown = Number(n.toPrecision(15)).toLocaleString(locale(), {
       minimumIntegerDigits: Math.min(21, Math.max(1, (whole.match(/0/g) ?? []).length)),
       minimumFractionDigits: Math.min(20, min),
       maximumFractionDigits: Math.min(20, max),
       useGrouping: whole.includes(",") ? "always" : false,
     } as Intl.NumberFormatOptions);
-    if (!/0/.test(whole) && n < 1 && max > 0 && shown.startsWith("0,")) shown = shown.slice(1);
+    if (!/0/.test(whole) && n < 1 && max > 0 && shown.startsWith(decimal("0."))) shown = shown.slice(1);
   }
   const around = (list: Part[]) =>
     list.map((p) => ("text" in p ? p.text : p.code === "%" ? "%" : "")).join("");
@@ -169,21 +139,23 @@ function date(serial: number, section: Part[], epoch1904: boolean): string {
         return c.length > 2 ? String(d.getUTCFullYear()) : String(d.getUTCFullYear()).slice(-2);
       if (c[0] === "d")
         return c.length > 3
-          ? (DAYS[d.getUTCDay()] as string)
+          ? (tr.sheet.days[d.getUTCDay()] as string)
           : c.length === 3
-            ? (SHORT_DAYS[d.getUTCDay()] as string)
+            ? (tr.sheet.shortDays[d.getUTCDay()] as string)
             : two(d.getUTCDate(), c);
       if (c[0] === "h") return two(half ? d.getUTCHours() % 12 || 12 : d.getUTCHours(), c);
       if (c[0] === "s") {
         const tail = /\.(0+)$/.exec(c)?.[1]?.length ?? 0;
         const s = two(d.getUTCSeconds(), c.replace(/\..*/, ""));
-        return tail ? `${s},${String(d.getUTCMilliseconds()).padStart(3, "0").slice(0, tail)}` : s;
+        return tail
+          ? `${s}${decimal(".")}${String(d.getUTCMilliseconds()).padStart(3, "0").slice(0, tail)}`
+          : s;
       }
       if (c[0] === "m") {
         if (minutes(i)) return two(d.getUTCMinutes(), c);
         const m = d.getUTCMonth();
-        if (c.length > 3) return (withDay ? OF_MONTH : MONTHS)[m] as string;
-        return c.length === 3 ? (MONTHS[m] as string).slice(0, 3) : two(m + 1, c);
+        if (c.length > 3) return (withDay ? tr.sheet.ofMonth : tr.sheet.months)[m] as string;
+        return c.length === 3 ? (tr.sheet.months[m] as string).slice(0, 3) : two(m + 1, c);
       }
       if (c === "am/pm" || c === "a/p") return d.getUTCHours() < 12 ? "AM" : "PM";
       return c === "." || c === "," ? c : "";

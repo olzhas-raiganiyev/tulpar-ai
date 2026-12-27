@@ -1,7 +1,8 @@
 import type { ApprovalAction, Item } from "@harness/protocol";
 import { fileName, shortPaths } from "./attachments.js";
-import { plural } from "./format.js";
+
 import type { IconName } from "./icons.js";
+import { tr } from "./texts/index.js";
 
 type ToolCall = Extract<Item, { type: "toolCall" }>;
 
@@ -13,38 +14,25 @@ export interface StepView {
   note: string;
 }
 
-/** Инструмент → значок и глагол: идёт, сделано, не вышло. */
-const TOOLS: Record<string, [IconName, string, string, string]> = {
-  read_file: ["doc", "Читает", "Прочитал", "прочитать"],
-  write_file: ["code", "Пишет", "Записал", "записать"],
-  edit_file: ["code", "Меняет", "Изменил", "изменить"],
-  bash: ["term", "Выполняет", "Выполнил", "выполнить"],
-  grep: ["search", "Ищет", "Искал", "найти"],
-  glob: ["search", "Ищет файлы", "Искал файлы", "найти файлы"],
-  list_dir: ["folder", "Смотрит папку", "Посмотрел папку", "открыть папку"],
-  todo: ["list", "Обновляет план", "Обновил план", "обновить план"],
-  task: ["eye", "Изучает", "Изучил", "изучить"],
-  memory: ["book", "Запоминает", "Обновил память", "запомнить"],
-  session_search: ["search", "Ищет в прошлых тредах", "Искал в прошлых тредах", "найти в прошлых тредах"],
-  web_search: ["globe", "Ищет в интернете", "Искал в интернете", "найти в интернете"],
-  web_fetch: ["globe", "Читает страницу", "Прочитал страницу", "прочитать страницу"],
-  browser: ["globe", "Действует на сайте", "Действовал на сайте", "выполнить действие на сайте"],
-  council: ["council", "Собирает консилиум", "Собрал консилиум", "собрать консилиум"],
-  skill_view: ["book", "Открывает навык", "Открыл навык", "открыть навык"],
-  skill_manage: ["book", "Сохраняет навык", "Сохранил навык", "сохранить навык"],
-};
-
-/** То же для действий на сайтах (P5-05): инструмент один, а дела разные. */
-const SITE_ACTIONS: Record<string, [string, string, string]> = {
-  open: ["Открывает сайт", "Открыл сайт", "открыть сайт"],
-  read: ["Смотрит страницу", "Посмотрел страницу", "посмотреть страницу"],
-  click: ["Нажимает", "Нажал", "нажать"],
-  type: ["Заполняет поле", "Заполнил поле", "заполнить поле"],
-  select: ["Выбирает", "Выбрал", "выбрать"],
-  scroll: ["Листает страницу", "Пролистал страницу", "пролистать страницу"],
-  back: ["Возвращается назад", "Вернулся назад", "вернуться назад"],
-  screenshot: ["Смотрит снимок страницы", "Посмотрел снимок страницы", "сделать снимок страницы"],
-  download: ["Скачивает файл", "Скачал файл", "скачать файл"],
+/** Значок инструмента; слова — в словаре. */
+const ICONS: Record<string, IconName> = {
+  read_file: "doc",
+  write_file: "code",
+  edit_file: "code",
+  bash: "term",
+  grep: "search",
+  glob: "search",
+  list_dir: "folder",
+  todo: "list",
+  task: "eye",
+  memory: "book",
+  session_search: "search",
+  web_search: "globe",
+  web_fetch: "globe",
+  browser: "globe",
+  council: "council",
+  skill_view: "book",
+  skill_manage: "book",
 };
 
 export function toolArgs(item: ToolCall): Record<string, unknown> {
@@ -70,13 +58,16 @@ function shortAddress(url: string): string {
 export function describeStep(item: ToolCall): StepView {
   const a = toolArgs(item);
   const m = item.metadata ?? {};
-  const [icon, ...words] = TOOLS[item.tool] ?? ["code", "Вызывает", "Вызвал", "вызвать"];
-  const [doing, did, fail] = (item.tool === "browser" && SITE_ACTIONS[String(a.action)]) || words;
+  const icon = ICONS[item.tool] ?? "code";
+  const [doing, did, fail] =
+    (item.tool === "browser" && tr.steps.site[String(a.action)]) ||
+    (tr.steps.tools[item.tool] ?? tr.steps.other);
   const live = item.status === "pending" || item.status === "running";
   const s = (v: unknown) => (typeof v === "string" ? v : "");
   const n = (v: unknown) => (typeof v === "number" ? v : null);
-  let verb = live ? doing : item.status === "failed" ? `Не удалось ${fail}` : did;
-  if (item.tool === "write_file" && item.status === "completed" && m.created === true) verb = "Создал";
+  let verb = live ? doing : item.status === "failed" ? tr.steps.failed(fail) : did;
+  if (item.tool === "write_file" && item.status === "completed" && m.created === true)
+    verb = tr.steps.created;
   let target = "";
   switch (item.tool) {
     case "bash":
@@ -84,11 +75,11 @@ export function describeStep(item: ToolCall): StepView {
       break;
     case "grep":
     case "glob":
-      target = s(a.pattern) && `«${s(a.pattern)}»`;
+      target = s(a.pattern) && tr.steps.quoted(s(a.pattern));
       break;
     case "session_search":
     case "web_search":
-      target = s(a.query) && `«${s(a.query)}»`;
+      target = s(a.query) && tr.steps.quoted(s(a.query));
       break;
     case "web_fetch":
       target = shortAddress(s(m.url) || s(a.url));
@@ -98,9 +89,9 @@ export function describeStep(item: ToolCall): StepView {
         a.action === "download"
           ? fileName(s(m.file) || s(a.file) || s(a.url))
           : a.action === "select"
-            ? s(a.text) && `«${s(a.text)}»`
+            ? s(a.text) && tr.steps.quoted(s(a.text))
             : s(m.target)
-              ? `«${s(m.target)}»`
+              ? tr.steps.quoted(s(m.target))
               : a.action === "click" || a.action === "type"
                 ? ""
                 : shortAddress(s(m.url) || s(a.url));
@@ -118,17 +109,16 @@ export function describeStep(item: ToolCall): StepView {
       target = fileName(s(a.path).replace(/\/+$/, ""));
       break;
     default:
-      target = s(a.name) || (TOOLS[item.tool] ? s(a.text) : item.tool);
+      target = s(a.name) || (ICONS[item.tool] ? s(a.text) : item.tool);
   }
   let note = "";
   if (item.status === "completed") {
     const lines = n(m.lines);
     const found = n(m.matches) ?? n(m.count);
-    if (item.tool === "read_file" && lines) note = plural(lines, "строка", "строки", "строк");
-    else if (item.tool === "council" && n(m.answers))
-      note = plural(n(m.answers) ?? 0, "ответ", "ответа", "ответов");
-    else if (item.tool === "list_dir" && n(m.entries) !== null) note = `${n(m.entries)} внутри`;
-    else if (found !== null) note = found ? `найдено ${found}` : "ничего не найдено";
+    if (item.tool === "read_file" && lines) note = tr.steps.rows(lines);
+    else if (item.tool === "council" && n(m.answers)) note = tr.steps.answers(n(m.answers) ?? 0);
+    else if (item.tool === "list_dir" && n(m.entries) !== null) note = tr.steps.inside(n(m.entries) ?? 0);
+    else if (found !== null) note = found ? tr.steps.found(found) : tr.steps.nothing;
   }
   return { icon, verb, target, note };
 }
@@ -148,33 +138,51 @@ export function plainAddress(url: string): string {
   }
 }
 
-/** Карточка действия на сайте (P5-05): `browser: отправить форму «Заказать» на site.kz` словами. */
+/** `browser: отправить форму «Заказать» на site.kz` → чего хочет агент, без приставки. */
+const siteAct = (action: ApprovalAction): string => action.summary.replace(/^browser: /, "");
+/** Первое действие на сайте: согласия хватает до конца чата. */
+// не надпись: слова ядра
+const firstOn = (what: string): string | undefined => /^действия на (.+)$/.exec(what)?.[1];
+
+/** Чего агент хочет на сайте — для строки шага. */
+export function siteWish(action: ApprovalAction): string {
+  const what = siteAct(action);
+  const site = firstOn(what);
+  return site ? tr.steps.actOn(site) : what;
+}
+
+/** Карточка действия на сайте (P5-05): заголовок и кнопка. */
 export function siteCard(action: ApprovalAction): { title: string; ok: string } {
-  const what = action.summary.replace(/^browser: /, "");
-  // первое действие на сайте: согласия хватает до конца чата
-  const site = /^действия на (.+)$/.exec(what)?.[1];
-  if (site) return { title: `Агент хочет нажимать и заполнять поля на ${site}`, ok: "Да, на этом сайте" };
-  const ok = [
-    [/^(?:отправить|ввести)/, "Да, отправить"],
-    [/^скачать/, "Да, скачать"],
-    [/^нажать/, "Да, нажать"],
-  ].find(([re]) => (re as RegExp).test(what))?.[1] as string | undefined;
-  return { title: `Агент хочет ${what}`, ok: ok ?? "Да, подтвердить" };
+  const what = siteAct(action);
+  const title = tr.steps.wants(siteWish(action));
+  if (firstOn(what)) return { title, ok: tr.steps.okSite };
+  // не надпись: слова ядра
+  if (/^(?:отправить|ввести)/.test(what)) return { title, ok: tr.steps.okSend };
+  // не надпись: слова ядра
+  if (/^скачать/.test(what)) return { title, ok: tr.steps.okDownload };
+  // не надпись: слова ядра
+  if (/^нажать/.test(what)) return { title, ok: tr.steps.okClick };
+  return { title, ok: tr.steps.ok };
 }
 
 /** Вывод шага для человека: метки вокруг текста с сайта нужны только модели (P5-04). */
 export const stepOutput = (item: ToolCall, text: string): string =>
   item.tool === "web_search" || item.tool === "web_fetch" || item.tool === "browser"
     ? text
+        // не надпись: метки ядра
         .replace(/^<<< текст с сайта, метка \w+\n/, "")
+        // не надпись: метки ядра
         .replace(/\nконец текста с сайта, метка \w+ >>>\n[^\n]*$/, "")
     : text;
 
 /** «Консилиум» (S-04): пока идёт — какой ответ пишется; готов — сами ответы, без указаний для модели. */
+// не надпись: ход консилиума пишет ядро
 export const councilProgress = (output: string): string => output.match(/ответ \d+ из \d+/g)?.at(-1) ?? "";
 export const councilAnswers = (content: string): string =>
   content
+    // не надпись: заголовки ядра
     .replace(/^[^\n]*\n+(?=### Ответ)/, "")
+    // не надпись: заголовки ядра
     .replace(/\n+### Что сделать\n(?![\s\S]*\n### Что сделать\n)[\s\S]*$/, "");
 
 export interface PlanStep {

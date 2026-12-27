@@ -3,6 +3,7 @@ import type { HarnessStore } from "./connection.js";
 import { FileChip } from "./Files.js";
 import { Icon } from "./icons.js";
 import { filesTouchedAfter, type ItemView } from "./state.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, copyText, showError, useAutoHeight } from "./ui.js";
 
 /** Сообщение человека и кнопки, которые появляются под ним при наведении. */
@@ -23,9 +24,9 @@ export function UserMessage({
   if (i.type !== "userMessage") return null;
   const rewind = async () => {
     const ok = await confirmAction({
-      title: "Вернуться к этому сообщению?",
-      text: "Файлы станут такими, как были до него. Само сообщение и всё после него уйдут из переписки, а текст вернётся в поле ввода.",
-      ok: "Вернуться",
+      title: tr.message.rewindTitle,
+      text: tr.message.rewindText,
+      ok: tr.message.rewindOk,
       danger: true,
     });
     if (!ok) return;
@@ -54,41 +55,41 @@ export function UserMessage({
             <button
               type="button"
               className="text-btn"
-              title="Скопировать текст сообщения"
+              title={tr.message.copyHint}
               onClick={() => copyText(i.text)}
             >
               <Icon name="copy" size={14} />
-              <span>Скопировать</span>
+              <span>{tr.common.copy}</span>
             </button>
             <button
               type="button"
               className="text-btn"
               disabled={busy || archived}
-              title="Поправить текст и отправить заново"
+              title={tr.message.editHint}
               onClick={() => setEditing(true)}
             >
               <Icon name="edit" size={14} />
-              <span>Изменить</span>
+              <span>{tr.common.change}</span>
             </button>
             <button
               type="button"
               className="text-btn"
               disabled={busy}
-              title="Файлы и переписка — как до этого сообщения"
+              title={tr.message.rewindHint}
               onClick={() => void rewind()}
             >
               <Icon name="undo" size={14} />
-              <span>Вернуться сюда</span>
+              <span>{tr.message.rewind}</span>
             </button>
             <button
               type="button"
               className="text-btn"
               disabled={busy}
-              title="Новый тред с перепиской до этого сообщения"
+              title={tr.message.forkHint}
               onClick={() => void store.fork(i.id).catch(showError)}
             >
               <Icon name="branch" size={14} />
-              <span>Новый тред отсюда</span>
+              <span>{tr.message.fork}</span>
             </button>
           </div>
         </>
@@ -153,23 +154,23 @@ function EditMessage({
         value={text}
         rows={1}
         disabled={sending}
-        aria-label="Изменить сообщение"
+        aria-label={tr.message.edit}
         onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
         onChange={(e) => setText(e.target.value)}
       />
-      <p className="muted">Ответ на это сообщение и всё, что было дальше, уйдут из переписки.</p>
+      <p className="muted">{tr.message.editAbout}</p>
       {touched ? (
         <label className="edit-files">
           <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} />
-          Вернуть файлы в папке, как были до сообщения
+          {tr.message.editFiles}
         </label>
       ) : null}
       <div className="edit-buttons">
         <button type="button" className="btn" disabled={sending} onClick={onClose}>
-          Отмена
+          {tr.common.cancel}
         </button>
         <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void send()}>
-          Отправить
+          {tr.message.send}
         </button>
       </div>
     </div>

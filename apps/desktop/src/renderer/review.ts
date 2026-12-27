@@ -94,10 +94,3 @@ export function totals(files: ReviewFile[]): { files: number; additions: number;
     { files: 0, additions: 0, deletions: 0 },
   );
 }
-
-export const STATUS_LABEL: Record<ReviewFile["status"], string> = {
-  added: "новый",
-  modified: "изменён",
-  deleted: "удалён",
-  typechange: "тип изменён",
-};

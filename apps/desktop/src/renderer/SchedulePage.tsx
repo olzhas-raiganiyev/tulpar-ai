@@ -1,21 +1,12 @@
-import type { ReasoningEffort, Schedule, ScheduleTask } from "@harness/protocol";
+import { APP_NAME, type ReasoningEffort, type Schedule, type ScheduleTask } from "@harness/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ThinkingChip, WebChip } from "./Composer.js";
 import type { HarnessStore, Snapshot } from "./connection.js";
 import { baseName, groupThreads, titleFrom } from "./format.js";
 import { Icon, Spinner } from "./icons.js";
 import { FolderMenu } from "./Start.js";
-import {
-  DAYS,
-  daysText,
-  EVERY_DAY,
-  nextText,
-  parseTime,
-  RUN_TEXT,
-  runTime,
-  sameDays,
-  WORK_DAYS,
-} from "./schedule.js";
+import { daysText, EVERY_DAY, nextText, parseTime, runTime, sameDays, WORK_DAYS } from "./schedule.js";
+import { tr } from "./texts/index.js";
 import { confirmAction, Menu, showError, useAutoHeight, useNow } from "./ui.js";
 
 /** Сколько прошлых запусков видно сразу. */
@@ -44,27 +35,24 @@ export function SchedulePage({
     />
   );
   return (
-    <section className="page" aria-label="Расписание">
+    <section className="page" aria-label={tr.schedule.title}>
       <div className="page-body">
         <header className="page-head">
-          <h1>Расписание</h1>
+          <h1>{tr.schedule.title}</h1>
           {editing === "new" || !all?.length ? null : (
             <button type="button" className="btn" onClick={() => setEditing("new")}>
-              <Icon name="plus" size={15} /> Новая задача
+              <Icon name="plus" size={15} /> {tr.schedule.new}
             </button>
           )}
         </header>
-        <p className="page-lead">
-          Агент запускает эти задачи сам, пока Tulpar AI открыт и Mac не спит. Окно можно закрыть. Если Mac
-          спал, задача запустится один раз после пробуждения. Всё, на что нужно разрешение, подождёт тебя.
-        </p>
-        {!all ? <p className="muted">Загружаю…</p> : null}
+        <p className="page-lead">{tr.schedule.about(APP_NAME)}</p>
+        {!all ? <p className="muted">{tr.common.loading}</p> : null}
         {editing === "new" ? form() : null}
         {all && !all.length && editing !== "new" ? (
           <div className="tasks-empty">
-            <p>Например: каждое утро сравнить цены, по пятницам собрать отчёт из файлов папки.</p>
+            <p>{tr.schedule.example}</p>
             <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
-              Создать задачу
+              {tr.schedule.createTask}
             </button>
           </div>
         ) : null}
@@ -115,9 +103,9 @@ function TaskRow({
   };
   const remove = async () => {
     const ok = await confirmAction({
-      title: `Удалить задачу «${s.title}»?`,
-      text: "Она больше не запустится. Чаты прошлых запусков останутся, их найдёт поиск.",
-      ok: "Удалить",
+      title: tr.schedule.removeTitle(s.title),
+      text: tr.schedule.removeText,
+      ok: tr.common.remove,
       danger: true,
     });
     if (ok) await store.removeSchedule(s.id).catch(showError);
@@ -127,17 +115,17 @@ function TaskRow({
       <div className="task-main">
         <h2 title={s.text}>{s.title}</h2>
         <p className="muted">
-          {daysText(s.days)} в {s.time} · <span title={s.cwd}>{baseName(s.cwd)}</span>
-          {s.web ? " · интернет" : ""}
+          {tr.schedule.at(daysText(s.days), s.time)} · <span title={s.cwd}>{baseName(s.cwd)}</span>
+          {s.web ? ` · ${tr.schedule.web}` : ""}
         </p>
         {!s.enabled ? (
-          <p className="muted">Выключена</p>
+          <p className="muted">{tr.schedule.off}</p>
         ) : s.held && !active ? (
           <p className="task-held">
             <Icon name="warn" size={14} /> {s.held.text}
           </p>
         ) : s.nextAt ? (
-          <p className="muted">Следующий запуск: {nextText(s.nextAt, today)}</p>
+          <p className="muted">{tr.schedule.next(nextText(s.nextAt, today))}</p>
         ) : null}
       </div>
       <div className="task-actions">
@@ -145,18 +133,18 @@ function TaskRow({
           type="button"
           className="text-btn"
           disabled={starting || active}
-          title={active ? "Прошлый запуск ещё не закончен" : undefined}
+          title={active ? tr.schedule.stillRunning : undefined}
           onClick={() => void start()}
         >
-          Запустить сейчас
+          {tr.schedule.runNow}
         </button>
         <Menu
           className="icon-btn"
           align="right"
-          label={`Действия с задачей «${s.title}»`}
+          label={tr.schedule.actions(s.title)}
           items={[
-            { key: "edit", label: "Изменить", onSelect: onEdit },
-            { key: "remove", label: "Удалить", danger: true, onSelect: () => void remove() },
+            { key: "edit", label: tr.common.change, onSelect: onEdit },
+            { key: "remove", label: tr.common.remove, danger: true, onSelect: () => void remove() },
           ]}
         >
           <Icon name="more" />
@@ -166,8 +154,8 @@ function TaskRow({
           role="switch"
           className="switch"
           aria-checked={s.enabled}
-          aria-label={`Запускать «${s.title}» по расписанию`}
-          title={s.enabled ? "Выключить" : "Включить"}
+          aria-label={tr.schedule.toggle(s.title)}
+          title={s.enabled ? tr.common.turnOff : tr.common.turnOn}
           onClick={() => void store.setScheduleEnabled(s.id, !s.enabled).catch(showError)}
         />
       </div>
@@ -178,17 +166,17 @@ function TaskRow({
               type="button"
               key={r.threadId}
               className={`task-run is-${r.status}${r.unseen ? " unseen" : ""}`}
-              title={r.error ?? "Открыть чат этого запуска"}
+              title={r.error ?? tr.schedule.openRun}
               onClick={() => onOpen(r.threadId)}
             >
               {r.status === "running" ? <Spinner /> : <span className="dot" />}
               <span className="task-when">{runTime(r.at, today)}</span>
-              <span>{RUN_TEXT[r.status]}</span>
+              <span>{tr.schedule.runs[r.status]}</span>
             </button>
           ))}
           {s.runs.length > RUNS_SHORT ? (
             <button type="button" className="text-btn" onClick={() => setAll(!all)}>
-              {all ? "Свернуть" : `Ещё ${s.runs.length - RUNS_SHORT}`}
+              {all ? tr.schedule.fold : tr.schedule.more(s.runs.length - RUNS_SHORT)}
             </button>
           ) : null}
         </div>
@@ -222,13 +210,13 @@ function TaskForm({
   useAutoHeight(area, text);
   useEffect(() => area.current?.focus(), []);
   const missing = !text.trim()
-    ? "Опиши задачу"
+    ? tr.schedule.needText
     : !cwd
-      ? "Выбери папку"
+      ? tr.schedule.needFolder
       : !days.length
-        ? "Выбери хотя бы один день"
+        ? tr.schedule.needDay
         : !time
-          ? "Укажи время, например 09:00"
+          ? tr.schedule.needTime
           : null;
   const save = async () => {
     if (missing || !cwd || !time) return;
@@ -253,7 +241,7 @@ function TaskForm({
   return (
     <form
       className="task-form"
-      aria-label={task ? "Изменить задачу" : "Новая задача"}
+      aria-label={task ? tr.schedule.editTask : tr.schedule.new}
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -263,8 +251,8 @@ function TaskForm({
         ref={area}
         rows={2}
         value={text}
-        aria-label="Что сделать"
-        placeholder="Что сделать? Пиши подробно: переспросить будет некого"
+        aria-label={tr.schedule.what}
+        placeholder={tr.schedule.whatHint}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="task-when-row">
@@ -273,13 +261,13 @@ function TaskForm({
           value={typed}
           inputMode="numeric"
           maxLength={5}
-          aria-label="Время"
+          aria-label={tr.schedule.time}
           aria-invalid={!time}
           onChange={(e) => setTyped(e.target.value)}
           onBlur={() => time && setTyped(time)}
         />
-        <fieldset className="days" aria-label="Дни недели">
-          {DAYS.map((name, i) => {
+        <fieldset className="days" aria-label={tr.schedule.weekDays}>
+          {tr.schedule.days.map((name, i) => {
             const d = i + 1;
             const on = days.includes(d);
             return (
@@ -299,11 +287,11 @@ function TaskForm({
           className="text-btn"
           onClick={() => setDays(sameDays(days, EVERY_DAY) ? WORK_DAYS : EVERY_DAY)}
         >
-          {sameDays(days, EVERY_DAY) ? "Только будни" : "Каждый день"}
+          {sameDays(days, EVERY_DAY) ? tr.schedule.onlyWork : tr.schedule.everyDayButton}
         </button>
         {time ? null : (
           <span className="task-bad" role="status">
-            Время пишут так: 09:00
+            {tr.schedule.badTime}
           </span>
         )}
       </div>
@@ -317,7 +305,7 @@ function TaskForm({
         />
         <span className="spacer" />
         <button type="button" className="btn" onClick={onClose}>
-          Отмена
+          {tr.common.cancel}
         </button>
         <button
           type="submit"
@@ -325,7 +313,7 @@ function TaskForm({
           disabled={Boolean(missing) || saving}
           title={missing ?? undefined}
         >
-          {task ? "Сохранить" : "Создать"}
+          {task ? tr.common.save : tr.schedule.create}
         </button>
       </div>
     </form>

@@ -1,101 +1,15 @@
-import type { LogActionName, LogBody, LogEntry, LogMessage } from "./log.js";
+import { locale, num } from "./lang.js";
+import type { LogBody, LogEntry, LogMessage } from "./log.js";
 import { modelName } from "./names.js";
+import { tr } from "./texts/index.js";
 
 /** Записи журнала словами: одни и те же в окне и в сохранённом файле. */
 
-const num = (n: number) => Math.round(n).toLocaleString("ru");
+const whole = (n: number) => num(Math.round(n));
 const seconds = (ms: number) =>
   ms < 60_000
-    ? `${(Math.round(ms / (ms < 10_000 ? 100 : 1000)) / (ms < 10_000 ? 10 : 1)).toLocaleString("ru")} с`
-    : `${Math.floor(ms / 60_000)} мин ${Math.round((ms % 60_000) / 1000)} с`;
-
-const ACTIONS: Record<LogActionName, string> = {
-  start: "Новый чат",
-  send: "Отправлено сообщение",
-  edit: "Сообщение изменено и отправлено заново",
-  stop: "Ход остановлен",
-  rewind: "Возврат к сообщению",
-  fork: "Новый чат из этого места",
-  archive: "Чат убран в архив",
-  approval: "Ответ на разрешение",
-  answer: "Ответ на вопрос агента",
-  model: "Смена модели",
-  mode: "Режим",
-  web: "Интернет",
-  effort: "Рассуждения",
-  memory: "Память изменена вручную",
-  memoryUndo: "Правка памяти отменена",
-  memoryRevert: "Память возвращена к прежней правке",
-  revertFiles: "Файлы возвращены к состоянию до хода",
-  worktree: "Отдельная ветка",
-  schedule: "Расписание",
-  scheduleRun: "Запуск задачи",
-  settings: "Настройки",
-};
-
-const VALUES: Partial<Record<LogActionName, Record<string, string>>> = {
-  send: { steer: "вдогонку идущему ходу" },
-  approval: {
-    accept: "разрешено один раз",
-    acceptForSession: "разрешено до конца чата",
-    acceptAlways: "разрешено всегда",
-    decline: "отказано",
-    cancel: "отказано, ход остановлен",
-  },
-  answer: { skipped: "без ответа" },
-  mode: { plan: "план", build: "работа" },
-  web: { on: "включён", off: "выключен" },
-  effort: {
-    none: "выключены",
-    minimal: "минимальные",
-    low: "короткие",
-    medium: "средние",
-    high: "долгие",
-    xhigh: "максимальные",
-  },
-  memory: { user: "о тебе", memory: "о работе" },
-  worktree: { merge: "слита", remove: "удалена", keep: "оставлена" },
-  schedule: {
-    new: "новая задача",
-    edit: "задача изменена",
-    on: "задача включена",
-    off: "задача выключена",
-    remove: "задача удалена",
-  },
-  scheduleRun: { auto: "по расписанию", hand: "вручную" },
-  settings: {
-    learnOn: "разбор чатов включён",
-    learnOff: "разбор чатов выключен",
-    person: "обращение изменено",
-  },
-};
-
-const PROBLEMS: Record<string, string> = {
-  network: "Сервер модели не отвечает",
-  timeout: "Модель не ответила вовремя",
-  http: "Сервер модели вернул ошибку",
-  protocol: "Сервер модели прислал непонятный ответ",
-  stream_interrupted: "Ответ модели оборвался",
-  not_loaded: "Модель не загружена",
-  other_model: "Чат продолжает другая модель",
-  context_overflow: "Переписка не помещается в модель",
-  unavailable: "Модель недоступна",
-};
-
-const PLACES = {
-  core: "Ошибка в работе агента",
-  request: "Запрос приложения не выполнен",
-  window: "Ошибка в окне",
-  browser: "Ошибка браузера агента",
-  app: "Ошибка приложения",
-} as const;
-
-const FINISH: Record<string, string> = {
-  stop: "закончила сама",
-  tool_calls: "вызвала инструмент",
-  length: "упёрлась в лимит ответа",
-  stopped: "остановлена человеком",
-};
+    ? tr.seconds(num(Math.round(ms / (ms < 10_000 ? 100 : 1000)) / (ms < 10_000 ? 10 : 1)))
+    : tr.minutes(Math.floor(ms / 60_000), Math.round((ms % 60_000) / 1000));
 
 /** «write_file ×3, bash» — одинаковые вызовы одним словом. */
 function callNames(calls: string[]): string {
@@ -115,41 +29,29 @@ export const TIDY_TOOL = "tidy";
 export function logTitle(e: LogEntry): string {
   switch (e.kind) {
     case "start":
-      return "Агент запущен";
-    case "request": {
-      const what = {
-        step: "",
-        summary: ": сжать переписку",
-        memory: ": что сохранить в память",
-        check: ": сделано ли то, что просили",
-        council: ": ещё один ответ для консилиума",
-        pick: ": какой навык подходит",
-        words: ": как исправить испорченные слова",
-        learn: ": разбор чата",
-        tidy: ": уборка памяти",
-      }[e.purpose];
-      return `Запрос к ${modelName(e.model)}${what}`;
-    }
+      return tr.title.started;
+    case "request":
+      return tr.title.request(modelName(e.model)) + tr.title.purposes[e.purpose];
     case "answer":
-      if (e.finish === "stopped") return "Ответ остановлен";
-      if (e.finish === "length") return "Ответ оборван: упёрся в лимит";
-      return e.calls.length ? `Ответ: вызов ${callNames(e.calls)}` : "Ответ";
+      if (e.finish === "stopped") return tr.title.stopped;
+      if (e.finish === "length") return tr.title.cut;
+      return e.calls.length ? tr.title.calls(callNames(e.calls)) : tr.title.answer;
     case "problem":
-      return PROBLEMS[e.code] ?? "Ошибка модели";
+      return tr.problems[e.code] ?? tr.problem;
     case "tool":
-      if (e.tool === LEARN_TOOL) return "Чат разобран";
-      if (e.tool === TIDY_TOOL) return "Память прибрана";
-      return e.ok ? e.tool : `${e.tool}: не вышло`;
+      if (e.tool === LEARN_TOOL) return tr.title.learned;
+      if (e.tool === TIDY_TOOL) return tr.title.tidied;
+      return e.ok ? e.tool : tr.title.toolFailed(e.tool);
     case "action": {
       const value =
-        e.value && (VALUES[e.action]?.[e.value] ?? (e.action === "model" ? modelName(e.value) : ""));
-      const title = `${ACTIONS[e.action]}${value ? `: ${value}` : ""}`;
-      return e.refused === undefined ? title : `${title}. Не вышло`;
+        e.value && (tr.values[e.action]?.[e.value] ?? (e.action === "model" ? modelName(e.value) : ""));
+      const title = `${tr.actions[e.action]}${value ? `: ${value}` : ""}`;
+      return e.refused === undefined ? title : tr.title.refused(title);
     }
     case "error":
-      return PLACES[e.where];
+      return tr.places[e.where];
     case "gap":
-      return e.missed ? `Пропущено записей: ${num(e.missed)}` : "Журнал за этот день заполнен";
+      return e.missed ? tr.title.missed(whole(e.missed)) : tr.title.full;
   }
 }
 
@@ -161,82 +63,84 @@ export function answerSpeed(e: Extract<LogEntry, { kind: "answer" }>): number | 
 
 /** Главное о записи одной строкой — под названием в списке. */
 export function logNote(e: LogEntry): string {
-  const parts: (string | false | undefined)[] = [e.helper && "помощник"];
+  const parts: (string | false | undefined)[] = [e.helper && tr.note.helper];
   if (e.kind === "request")
-    parts.push(e.step !== undefined && `шаг ${e.step}`, `сообщений ${num(e.messages)}`);
+    parts.push(e.step !== undefined && tr.note.step(e.step), tr.note.messages(whole(e.messages)));
   if (e.kind === "answer") {
     const speed = answerSpeed(e);
     parts.push(
-      e.written !== undefined && `токенов ${num(e.written)}`,
-      speed !== undefined && `${num(speed)} ток/с`,
+      e.written !== undefined && tr.note.tokens(whole(e.written)),
+      speed !== undefined && tr.note.speed(whole(speed)),
       seconds(e.totalMs),
     );
   }
-  if (e.kind === "problem") parts.push(e.retry !== undefined && `попытка ${e.retry}, будет ещё одна`);
+  if (e.kind === "problem") parts.push(e.retry !== undefined && tr.note.retry(e.retry));
   if (e.kind === "tool") parts.push(e.ms >= 100 && seconds(e.ms));
-  if (e.kind === "start") parts.push(e.model ? modelName(e.model) : "модель не загружена");
+  if (e.kind === "start") parts.push(e.model ? modelName(e.model) : tr.note.noModel);
   const text = e.kind === "action" && e.refused !== undefined ? e.refused : e.text;
   parts.push(text && shortPath(text.replace(/\s+/g, " ").trim()));
   return parts.filter(Boolean).join(" · ");
 }
 
+/** Как в сведениях подписан чат: по этой строке окно узнаёт, что из неё сделать ссылку. */
+export const chatFact = (): string => tr.facts.chat;
+
 /** Все сведения о записи: «название — значение». */
 export function logFacts(e: LogEntry): [string, string][] {
   const out: [string, string | number | undefined | false][] = [];
-  if ("model" in e) out.push(["Модель", e.model]);
-  if ("server" in e) out.push(["Адрес", e.server]);
-  out.push(["Чат", e.threadTitle ?? e.threadId], ["Шаг", e.step], ["Кто", e.helper && "помощник explore"]);
+  if ("model" in e) out.push([tr.facts.model, e.model]);
+  if ("server" in e) out.push([tr.facts.server, e.server]);
+  out.push(
+    [tr.facts.chat, e.threadTitle ?? e.threadId],
+    [tr.facts.step, e.step],
+    [tr.facts.who, e.helper && tr.facts.explore],
+  );
   switch (e.kind) {
     case "start":
-      out.push(["Протокол", e.protocol], ["Оборвано ходов", e.recovered || undefined]);
+      out.push([tr.facts.protocol, e.protocol], [tr.facts.recovered, e.recovered || undefined]);
       break;
     case "request":
       out.push(
-        ["Рассуждения", e.effort && VALUES.effort?.[e.effort]],
-        ["Сообщений", `${num(e.messages)}, новых ${num(e.fresh)}`],
-        ["Инструментов", num(e.tools)],
-        ["Размер", `${num(e.chars)} символов`],
-        ["Лимит ответа", e.maxTokens && `${num(e.maxTokens)} токенов`],
+        [tr.facts.effort, e.effort && tr.values.effort?.[e.effort]],
+        [tr.facts.messages, tr.facts.fresh(whole(e.messages), whole(e.fresh))],
+        [tr.facts.tools, whole(e.tools)],
+        [tr.facts.size, tr.facts.chars(whole(e.chars))],
+        [tr.facts.limit, e.maxTokens && tr.facts.tokens(whole(e.maxTokens))],
       );
       break;
     case "answer": {
       const speed = answerSpeed(e);
       out.push(
-        ["Почему закончила", e.finish && (FINISH[e.finish] ?? e.finish)],
-        ["Прочитано", e.read !== undefined && `${num(e.read)} токенов`],
-        ["Из них из кэша", e.cached !== undefined && `${num(e.cached)} токенов`],
-        ["Написано", e.written !== undefined && `${num(e.written)} токенов`],
-        ["На рассуждения", e.thought !== undefined && `${num(e.thought)} токенов`],
-        ["До первого слова", e.firstMs !== undefined && seconds(e.firstMs)],
-        ["Весь ответ", seconds(e.totalMs)],
-        ["Скорость", speed !== undefined && `${num(speed)} ток/с`],
+        [tr.facts.finish, e.finish && (tr.finish[e.finish] ?? e.finish)],
+        [tr.facts.read, e.read !== undefined && tr.facts.tokens(whole(e.read))],
+        [tr.facts.cached, e.cached !== undefined && tr.facts.tokens(whole(e.cached))],
+        [tr.facts.written, e.written !== undefined && tr.facts.tokens(whole(e.written))],
+        [tr.facts.thought, e.thought !== undefined && tr.facts.tokens(whole(e.thought))],
+        [tr.facts.first, e.firstMs !== undefined && seconds(e.firstMs)],
+        [tr.facts.total, seconds(e.totalMs)],
+        [tr.facts.speed, speed !== undefined && tr.note.speed(whole(speed))],
       );
       break;
     }
     case "problem":
       out.push(
-        ["Вид ошибки", e.status ? `${e.code} ${e.status}` : e.code],
-        ["Попытка", e.retry !== undefined && `${e.retry}, будет ещё одна`],
+        [tr.facts.problem, e.status ? `${e.code} ${e.status}` : e.code],
+        [tr.facts.retry, e.retry !== undefined && tr.facts.retryNote(e.retry)],
       );
       break;
     case "tool":
-      out.push(["Сколько шло", seconds(e.ms)], ["Итог", e.ok ? "выполнено" : "не вышло"]);
+      out.push([tr.facts.took, seconds(e.ms)], [tr.facts.result, e.ok ? tr.facts.done : tr.facts.failed]);
       break;
     case "action":
-      if (e.action === "model" || (e.value && !VALUES[e.action]?.[e.value])) out.push(["Выбрано", e.value]);
-      out.push(["Не вышло", e.refused]);
+      if (e.action === "model" || (e.value && !tr.values[e.action]?.[e.value]))
+        out.push([tr.facts.chosen, e.value]);
+      out.push([tr.facts.refused, e.refused]);
       break;
   }
   return out.flatMap(([k, v]) => (v === undefined || v === false || v === "" ? [] : [[k, String(v)]]));
 }
 
-const ROLES: Record<string, string> = {
-  system: "Правила агента",
-  user: "Человек",
-  assistant: "Модель",
-  tool: "Результат инструмента",
-};
-export const roleName = (role: string): string => ROLES[role] ?? role;
+export const roleName = (role: string): string => tr.roles[role] ?? role;
 
 /** Аргументы вызова читаемо; не JSON — как есть. */
 export function prettyArguments(raw: string): string {
@@ -256,7 +160,7 @@ function messageText(m: LogMessage): string {
     `[${roleName(m.role)}]`,
     m.text,
     ...(m.calls ?? []).map((c) => `→ ${c.name}\n${prettyArguments(c.arguments)}`),
-    ...(m.files ?? []).map((f) => `картинка: ${f}`),
+    ...(m.files ?? []).map((f) => tr.parts.picture(f)),
   ]
     .filter(Boolean)
     .join("\n");
@@ -267,17 +171,17 @@ export function logText(e: LogEntry, body: LogBody, known = 0): string {
   const part = (name: string, text: string | undefined) => (text ? `${name}:\n${text}` : "");
   const messages = body.messages ?? [];
   return [
-    `── ${new Date(e.at).toLocaleString("ru")} · ${logTitle(e)}`,
+    `── ${new Date(e.at).toLocaleString(locale())} · ${logTitle(e)}`,
     ...logFacts(e).map(([k, v]) => `${k}: ${v}`),
-    known ? `(первые сообщения, ${num(known)}, — в записях выше)` : "",
+    known ? tr.parts.known(whole(known)) : "",
     ...messages.slice(known).map(messageText),
-    part("Рассуждения модели", body.reasoning),
-    part("Текст", body.text),
-    ...(body.calls ?? []).map((c) => part(`Вызов ${c.name}`, prettyArguments(c.arguments) || "—")),
-    part("Аргументы", body.arguments && prettyArguments(body.arguments)),
-    part("Результат", body.output),
-    part("Файлы", body.files?.join("\n")),
-    part("Где случилось", body.stack),
+    part(tr.parts.reasoning, body.reasoning),
+    part(tr.parts.text, body.text),
+    ...(body.calls ?? []).map((c) => part(tr.parts.call(c.name), prettyArguments(c.arguments) || "—")),
+    part(tr.parts.arguments, body.arguments && prettyArguments(body.arguments)),
+    part(tr.parts.output, body.output),
+    part(tr.parts.files, body.files?.join("\n")),
+    part(tr.parts.stack, body.stack),
   ]
     .filter(Boolean)
     .join("\n");

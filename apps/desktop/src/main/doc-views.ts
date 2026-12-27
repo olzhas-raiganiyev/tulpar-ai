@@ -34,6 +34,7 @@ import {
   TABLE_LIMIT,
 } from "./doc-files.js";
 import { isClosed, redirectTarget } from "./local-guard.js";
+import { tr } from "./texts/index.js";
 
 export const DOC_SCHEME = "tulpar-doc";
 /** Страниц документов в памяти; старые закрываем, при возврате на вкладку они откроются снова. */
@@ -134,7 +135,7 @@ export class DocViews {
   }) {
     this.emit = o.emit;
     this.allowed = o.allowed;
-    this.convert = o.convert ?? (async () => ({ problem: "Переводить документы здесь некому" }));
+    this.convert = o.convert ?? (async () => ({ problem: tr.docs.noConverter }));
     this.proxy = o.proxy;
   }
 
@@ -227,7 +228,7 @@ export class DocViews {
   /** Приготовить PDF документа Office; null — готов, страницу можно показывать. */
   async prepare(id: unknown): Promise<DocProblem | null> {
     const doc = this.docs.get(String(id));
-    if (!doc || !officeKind(doc.place.file) || isTextTable(doc.place.file)) return NOT_HERE;
+    if (!doc || !officeKind(doc.place.file) || isTextTable(doc.place.file)) return notHere();
     const made = await this.converted(doc, "pdf");
     if ("problem" in made) return made;
     if (doc.pdf !== made.file) {
@@ -241,7 +242,7 @@ export class DocViews {
   /** Книга Excel для таблицы в окне. */
   async table(id: unknown): Promise<Workbook | DocProblem> {
     const doc = this.docs.get(String(id));
-    if (doc?.kind !== "table" || isTextTable(doc.place.file)) return NOT_HERE;
+    if (doc?.kind !== "table" || isTextTable(doc.place.file)) return notHere();
     const made = await this.converted(doc, "table");
     return "problem" in made ? made : (JSON.parse(await readFile(made.file, "utf8")) as Workbook);
   }
@@ -269,7 +270,7 @@ export class DocViews {
 
   async openOutside(id: unknown): Promise<string> {
     const doc = this.docs.get(String(id));
-    if (!doc || !canOpenOutside(doc.place.file)) return "Этот файл здесь открыть нельзя";
+    if (!doc || !canOpenOutside(doc.place.file)) return tr.docs.cannotOpen;
     return await shell.openPath(doc.place.file);
   }
 
@@ -494,7 +495,7 @@ export class DocViews {
   }
 }
 
-const NOT_HERE: DocProblem = { problem: "Этот файл здесь так не показать" };
+const notHere = (): DocProblem => ({ problem: tr.docs.notHere });
 
 const pdfName = (doc: Doc) => `${basename(doc.place.file, extname(doc.place.file))}.pdf`;
 
@@ -507,7 +508,7 @@ function asksPdf(doc: Doc, pathname: string): boolean {
   }
 }
 
-const refuse = () => new Response("Нет такого файла", { status: 404 });
+const refuse = () => new Response(tr.docs.noFile, { status: 404 });
 
 async function answer(
   file: string,
@@ -523,5 +524,6 @@ async function answer(
 
 async function versionOf(...files: string[]): Promise<string> {
   const all = await Promise.all(files.map((f) => stat(f).catch(() => null)));
+  // не надпись: отпечаток папки, его никто не видит
   return all.map((s) => (s ? `${s.mtimeMs}-${s.size}` : "нет")).join("|");
 }
