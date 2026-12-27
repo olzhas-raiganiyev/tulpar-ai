@@ -129,6 +129,7 @@ import {
   webSearchSchema,
 } from "./web.js";
 import { hasWebText, lastingRequest, markForeign, NOTE_UNSEEN } from "./web-guard.js";
+import { brokenWords, fixWords, WORDS_MAX_TOKENS, wordsQuestion } from "./words.js";
 
 type ToolCallItem = Extract<Item, { type: "toolCall" }>;
 type TextItem = Extract<Item, { type: "agentMessage" | "reasoning" }>;
@@ -346,6 +347,7 @@ interface TurnRun {
   /** Окно контекста и лимит ответа модели, на которой идёт ход. */
   window: number | undefined;
   maxTokens: number | undefined;
+  temperature?: ActiveModel["temperature"];
   /** Сколько ход ждал ответов человека, мс. */
   waited: number;
   /** Рассуждение съело весь ответ: следующий шаг — без него. */
@@ -690,6 +692,7 @@ export class Runner {
     }
     run.window = now.window ?? undefined;
     run.maxTokens = now.maxTokens;
+    run.temperature = now.temperature;
     if (run.effort) run.effort = fitEffort(run.effort, now.efforts);
   }
 
@@ -796,6 +799,7 @@ export class Runner {
         // режим тот же, что у хода: другой меняет начало промпта, и модель перечитала бы весь чат
         ...(run.effort ? { reasoningEffort: run.effort } : {}),
         maxTokens: this.answerTokens(run, FLUSH_MAX_TOKENS),
+        ...this.temperature(run, run.effort),
       });
       this.count(run, res);
       calls = res.toolCalls.filter((c) => FLUSH_TOOLS.has(c.name));
@@ -913,6 +917,7 @@ export class Runner {
         ...(schemas.length ? { tools: schemas, toolChoice: "none" as const } : {}),
         ...(run.effort ? { reasoningEffort: run.effort } : {}),
         maxTokens: this.answerTokens(run, policy.summaryMaxTokens),
+        ...this.temperature(run, run.effort),
       });
       this.count(run, res);
       text = res.content.trim();
@@ -938,11 +943,17 @@ export class Runner {
     };
   }
 
+  private temperature(run: TurnRun, effort: ReasoningEffort | undefined): { temperature?: number } {
+    const own = run.temperature && (effort === "none" ? run.temperature.plain : run.temperature.thinking);
+    const temperature = this.opts.temperature ?? own;
+    return temperature === undefined ? {} : { temperature };
+  }
+
   /** Служебный запрос целиком, без показа в чате. */
   private async ask(
     run: TurnRun,
     step: number,
-    purpose: "memory" | "summary" | "check" | "council" | "pick",
+    purpose: "memory" | "summary" | "check" | "council" | "pick" | "words",
     req: ChatRequest,
   ): Promise<ChatResult> {
     const log = this.opts.journal?.ask(this.who(run, step), run.thread.id, req, purpose);
@@ -984,15 +995,16 @@ export class Runner {
     if (last) messages.push({ role: "user", content: FINAL_STEP_NOTE });
     run.nudge = undefined;
 
+    const effort = run.effort && run.hurry ? "none" : run.effort;
     const req: ChatRequest = {
       model: thread.model,
       messages,
       // Инструменты остаются в запросе и на последнем шаге: префикс промпта не меняется (кэш),
       // а вызывать их запрещает toolChoice.
       ...(schemas.length ? { tools: schemas, toolChoice: last ? "none" : "auto" } : {}),
-      ...(run.effort ? { reasoningEffort: run.hurry ? "none" : run.effort } : {}),
+      ...(effort ? { reasoningEffort: effort } : {}),
       ...(run.maxTokens !== undefined ? { maxTokens: this.answerTokens(run, run.maxTokens) } : {}),
-      ...(this.opts.temperature !== undefined ? { temperature: this.opts.temperature } : {}),
+      ...this.temperature(run, effort),
     };
 
     const result = await this.streamStep(run, step, req);
@@ -1130,12 +1142,14 @@ export class Runner {
     const running: ToolCallItem = { ...item, status: "running" };
     this.store.updateItem(running);
     const drafts: string[] = [];
+    // черновики нужны непохожие: слова в них подбираются вольнее, как решит сервер
+    const { temperature: _calm, ...draft } = req;
     try {
       for (let n = 0; n < DRAFTS; n++) {
         const text = `Пишу ответ ${n + 2} из ${COUNCIL_ANSWERS}\n`;
         this.emit({ threadId: thread.id, turnId, itemId: item.id, kind: "toolOutput", text });
         const res = await this.ask(run, step, "council", {
-          ...req,
+          ...draft,
           messages: draftMessages(req.messages, n),
           ...(req.tools ? { toolChoice: "none" as const } : {}),
         });
@@ -1256,7 +1270,11 @@ export class Runner {
       if (result.reasoning && !open.reasoning) ensure("reasoning");
       if (result.content && !open.agentMessage) ensure("agentMessage");
       if (open.reasoning) open.reasoning.text = result.reasoning || open.reasoning.text;
-      if (open.agentMessage) open.agentMessage.text = result.content || open.agentMessage.text;
+      if (open.agentMessage) {
+        open.agentMessage.text = result.content || open.agentMessage.text;
+        if (!result.toolCalls.length)
+          open.agentMessage.text = await this.repairWords(run, step, req, open.agentMessage.text);
+      }
       return result;
     } catch (e) {
       if (!result)
@@ -1266,6 +1284,30 @@ export class Runner {
       // и при успехе, и при обрыве: начатые элементы закрываются тем, что успело прийти
       if (open.reasoning) this.store.completeItem(open.reasoning);
       if (open.agentMessage) this.store.completeItem(open.agentMessage);
+    }
+  }
+
+  /** Испорченные слова в ответе (BUG-066): модель называет замену каждому, остальной текст не меняется. */
+  private async repairWords(run: TurnRun, step: number, req: ChatRequest, text: string): Promise<string> {
+    if (run.thread.parent) return text;
+    const words = brokenWords(text, req.messages);
+    if (!words.length) return text;
+    try {
+      const res = await this.ask(run, step, "words", {
+        ...req,
+        // начало запроса то же, что у шага: сервер берёт его из кэша
+        messages: wordsQuestion(req.messages, text, words),
+        ...(req.tools ? { toolChoice: "none" as const } : {}),
+        ...(req.reasoningEffort ? { reasoningEffort: "none" as const } : {}),
+        maxTokens: WORDS_MAX_TOKENS,
+        temperature: 0,
+      });
+      this.count(run, res);
+      return fixWords(text, words, res.content);
+    } catch (e) {
+      // правка не удалась или её прервали — ответ уже есть целиком и остаётся как был
+      if (!run.ac.signal.aborted && !isAbort(e)) this.opts.onError?.(e);
+      return text;
     }
   }
 

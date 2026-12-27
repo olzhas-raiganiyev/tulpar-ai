@@ -5,6 +5,7 @@ import {
   effortsOf,
   loadModel,
   ModelError,
+  type ModelProfile,
   profileFor,
   type ReasoningEffort,
   unloadModel,
@@ -21,6 +22,7 @@ export interface ActiveModel {
   /** Режимы рассуждений, от слабого к сильному. */
   efforts: ReasoningEffort[];
   maxTokens: number;
+  temperature?: ModelProfile["temperature"];
 }
 
 export interface ModelsOptions {
@@ -195,12 +197,14 @@ export class Models {
   }
 
   private describe(key: string, m?: DiscoveredModel): ActiveModel {
+    const { temperature, maxOutputTokens } = profileFor(key);
     return {
       key,
       window: this.o.window ?? (m ? windowOf(m) : null),
       ...(m ? { vision: m.capabilities.vision } : {}),
       efforts: effortsOf(m?.capabilities.reasoning?.options ?? []),
-      maxTokens: this.o.maxTokens ?? profileFor(key).maxOutputTokens,
+      maxTokens: this.o.maxTokens ?? maxOutputTokens,
+      ...(temperature ? { temperature } : {}),
     };
   }
 

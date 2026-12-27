@@ -19,6 +19,8 @@ export interface ModelProfile {
   /** Порог ранней компакции, доля окна (ARCHITECTURE §1). */
   compactAt: number;
   maxOutputTokens: number;
+  /** Насколько вольно подбирать слова: без рассуждений и с ними. Нет — решает сервер. */
+  temperature?: { plain: number; thinking: number };
   notes: string;
 }
 
@@ -40,6 +42,8 @@ export const PROFILES: readonly ModelProfile[] = [
     contextTarget: 65_536,
     compactAt: 0.6,
     maxOutputTokens: 4096,
+    // BUG-066: при 1.0, как ставит LM Studio, слова портятся в половине русских ответов
+    temperature: { plain: 0.3, thinking: 0.6 },
     notes:
       "MoE ~3B активных, MLX 4-bit, 32 ГБ. docs/evals/qwen4.md: v1 71/72, v2 35/36, 130–230 ток/с, prefill ~5000 ток/с. Режимы рассуждений на наборах не сравнивали.",
   },

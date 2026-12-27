@@ -124,6 +124,7 @@ export function logTitle(e: LogEntry): string {
         check: ": сделано ли то, что просили",
         council: ": ещё один ответ для консилиума",
         pick: ": какой навык подходит",
+        words: ": как исправить испорченные слова",
         learn: ": разбор чата",
         tidy: ": уборка памяти",
       }[e.purpose];
