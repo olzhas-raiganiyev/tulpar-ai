@@ -1,5 +1,6 @@
 import { glob as fsGlob, stat } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve } from "node:path";
+import { both, say } from "@harness/protocol/lang";
 import { z } from "zod";
 import { defineTool } from "../define.js";
 import { ToolError } from "../types.js";
@@ -9,13 +10,20 @@ const SKIP = new Set(["node_modules", ".git", ".venv", "__pycache__", "dist", ".
 
 export const glob = defineTool({
   name: "glob",
-  description:
+  description: both(
     "Найти файлы по маске (рекурсивно, ** — любые папки). Пропускает node_modules, .git, .venv, dist. " +
-    'Пример: {"pattern": "**/*.py"}. Пример в подпапке: {"pattern": "*.test.ts", "path": "/ws/src"}',
+      'Пример: {"pattern": "**/*.py"}. Пример в подпапке: {"pattern": "*.test.ts", "path": "/ws/src"}',
+    'Find files by a pattern (recursively, ** means any folders). Skips node_modules, .git, .venv, dist. Example: {"pattern": "**/*.py"}. Example in a subfolder: {"pattern": "*.test.ts", "path": "/ws/src"}',
+  ),
   params: z
     .object({
-      pattern: z.string().min(1).describe("Маска, например **/*.ts"),
-      path: z.string().optional().describe("Папка поиска, по умолчанию рабочая"),
+      pattern: z.string().min(1).describe(both("Маска, например **/*.ts", "Pattern, for example **/*.ts")),
+      path: z
+        .string()
+        .optional()
+        .describe(
+          both("Папка поиска, по умолчанию рабочая", "Folder to search in, the working folder by default"),
+        ),
     })
     .strict(),
   example: { pattern: "**/*.py" },
@@ -24,7 +32,10 @@ export const glob = defineTool({
     let pattern = args.pattern;
     if (isAbsolute(pattern)) {
       const rel = relative(base, pattern);
-      if (rel.startsWith("..")) throw new ToolError(`Маска вне папки поиска: ${pattern}`);
+      if (rel.startsWith(".."))
+        throw new ToolError(
+          say(`Маска вне папки поиска: ${pattern}`, `The pattern is outside the search folder: ${pattern}`),
+        );
       pattern = rel;
     }
     const hits: string[] = [];
@@ -38,9 +49,17 @@ export const glob = defineTool({
       if (hits.length > MAX_RESULTS * 5) break;
     }
     hits.sort();
-    const more = hits.length > MAX_RESULTS ? `\n… ещё ${hits.length - MAX_RESULTS}, уточни маску` : "";
+    const more =
+      hits.length > MAX_RESULTS
+        ? say(
+            `\n… ещё ${hits.length - MAX_RESULTS}, уточни маску`,
+            `\n… ${hits.length - MAX_RESULTS} more, narrow the pattern`,
+          )
+        : "";
     return {
-      content: hits.length ? hits.slice(0, MAX_RESULTS).join("\n") + more : "(ничего не найдено)",
+      content: hits.length
+        ? hits.slice(0, MAX_RESULTS).join("\n") + more
+        : say("(ничего не найдено)", "(nothing found)"),
       metadata: { count: hits.length },
     };
   },

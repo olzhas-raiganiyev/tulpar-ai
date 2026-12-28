@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { say } from "@harness/protocol/lang";
 import { ToolError } from "./types.js";
 
 /**
@@ -21,12 +22,20 @@ export class Workspace {
   }
 
   static async open(cwd: string, extraReadRoots: string[] = []): Promise<Workspace> {
-    if (!isAbsolute(cwd)) throw new ToolError(`Рабочая папка должна быть абсолютным путём: ${cwd}`);
+    if (!isAbsolute(cwd))
+      throw new ToolError(
+        say(
+          `Рабочая папка должна быть абсолютным путём: ${cwd}`,
+          `The working folder must be an absolute path: ${cwd}`,
+        ),
+      );
     let root: string;
     try {
       root = await realpath(cwd);
     } catch {
-      throw new ToolError(`Рабочая папка не существует: ${cwd}`);
+      throw new ToolError(
+        say(`Рабочая папка не существует: ${cwd}`, `The working folder does not exist: ${cwd}`),
+      );
     }
     const extra: string[] = [];
     for (const r of extraReadRoots) {
@@ -45,15 +54,30 @@ export class Workspace {
    */
   async resolve(raw: string, mode: "read" | "write"): Promise<string> {
     if (typeof raw !== "string" || raw.trim() === "") {
-      throw new ToolError(`Нужен путь внутри ${this.cwd}. Пример: ${this.cwd}/README.md`);
+      throw new ToolError(
+        say(
+          `Нужен путь внутри ${this.cwd}. Пример: ${this.cwd}/README.md`,
+          `The path must be inside ${this.cwd}. Example: ${this.cwd}/README.md`,
+        ),
+      );
     }
     if (raw.startsWith("~")) {
-      throw new ToolError(`«~» не раскрывается. Нужен абсолютный путь внутри ${this.cwd}`);
+      throw new ToolError(
+        say(
+          `«~» не раскрывается. Нужен абсолютный путь внутри ${this.cwd}`,
+          `“~” is not expanded. An absolute path inside ${this.cwd} is required`,
+        ),
+      );
     }
     const real = await realpathLoose(resolve(this.root, raw));
     const roots = mode === "read" ? [this.root, ...this.readRoots] : [this.root];
     if (!roots.some((r) => inside(r, real))) {
-      throw new ToolError(`Путь вне рабочей папки запрещён: ${raw}. Рабочая папка: ${this.cwd}`);
+      throw new ToolError(
+        say(
+          `Путь вне рабочей папки запрещён: ${raw}. Рабочая папка: ${this.cwd}`,
+          `Paths outside the working folder are forbidden: ${raw}. Working folder: ${this.cwd}`,
+        ),
+      );
     }
     return real;
   }

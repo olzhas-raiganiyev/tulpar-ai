@@ -3,7 +3,7 @@ import type { Kept } from "./read-page.js";
 /**
  * Действия внутри страницы (P5-05, D-085). Как и `readPage`, каждая функция уходит в изолированную
  * среду текстом и не должна ссылаться ни на что снаружи. Сами нажатия и ввод делает Chromium
- * (`Input.*`): для сайта они такие же, как у человека.
+ * (`Input.*`): для сайта они такие же, как у человека. Язык ответа — последний параметр `en`.
  */
 
 export interface Field {
@@ -35,7 +35,8 @@ export interface Target {
   form?: { method: string; action: string; fields: Field[]; hidden: number };
 }
 
-export function inspectElement(ref: number): Target {
+export function inspectElement(ref: number, en = false): Target {
+  const say = (ru: string, other: string) => (en ? other : ru);
   const kept = (globalThis as unknown as { harness?: Kept }).harness;
   const el = kept?.refs.get(ref);
   const was = kept?.names.get(ref) ?? "";
@@ -97,7 +98,7 @@ export function inspectElement(ref: number): Target {
       }
       if (t === "radio" && !f.checked) continue;
       let value = f.value;
-      if (t === "checkbox") value = f.checked ? "да" : "нет";
+      if (t === "checkbox") value = f.checked ? say("да", "yes") : say("нет", "no");
       else if (!/^(radio|file)$/.test(t) && kept.secret(f)) value = f.value ? "•••" : "";
       else if (t === "file") value = [...(f.files ?? [])].map((x) => x.name).join(", ");
       else if (t === "select")
@@ -152,7 +153,8 @@ export interface Spot {
 }
 
 /** Куда нажимать: точка элемента, до которой можно дотянуться. `move` — сначала прокрутить к нему. */
-export function findSpot(ref: number, move: boolean): Spot {
+export function findSpot(ref: number, move: boolean, en = false): Spot {
+  const say = (ru: string, other: string) => (en ? other : ru);
   const kept = (globalThis as unknown as { harness: Kept }).harness;
   const el = kept.refs.get(ref) as Element;
   if (move) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
@@ -200,11 +202,12 @@ export function findSpot(ref: number, move: boolean): Spot {
   const text = (top?.getAttribute("aria-label") || (top as HTMLElement | null)?.innerText || "")
     .replace(/\s+/g, " ")
     .trim();
-  return { x: first.x, y: first.y, covered: text.slice(0, 100) || "другой элемент" };
+  return { x: first.x, y: first.y, covered: text.slice(0, 100) || say("другой элемент", "another element") };
 }
 
 /** Точка фрейма → точка страницы, на которой он стоит. */
-export function throughFrame(index: number, x: number, y: number): Spot {
+export function throughFrame(index: number, x: number, y: number, en = false): Spot {
+  const say = (ru: string, other: string) => (en ? other : ru);
   const el = (globalThis as unknown as { harness: Kept }).harness.frames[index];
   if (!el?.isConnected) return { x, y, hidden: true };
   const r = el.getBoundingClientRect();
@@ -218,7 +221,9 @@ export function throughFrame(index: number, x: number, y: number): Spot {
     if (!deeper || deeper === hit) break;
     hit = deeper;
   }
-  return hit === el ? { x: px, y: py } : { x: px, y: py, covered: "содержимое страницы над фреймом" };
+  return hit === el
+    ? { x: px, y: py }
+    : { x: px, y: py, covered: say("содержимое страницы над фреймом", "page content above the frame") };
 }
 
 /** Показать фрейм на странице, если до него не долистали. */
@@ -247,7 +252,8 @@ export function stayHere(ref: number): void {
  * Подготовить поле к вводу. `insert` — фокус поставлен, старый текст выделен, дальше печатает Chromium;
  * `done` — значение уже стоит (дата, ползунок); иначе — почему нельзя.
  */
-export function prepareField(ref: number, text: string): "insert" | "done" | { error: string } {
+export function prepareField(ref: number, text: string, en = false): "insert" | "done" | { error: string } {
+  const say = (ru: string, other: string) => (en ? other : ru);
   const kept = (globalThis as unknown as { harness: Kept }).harness;
   const el = kept.refs.get(ref) as HTMLElement;
   const label = el.closest("label") as HTMLLabelElement | null;
@@ -257,19 +263,28 @@ export function prepareField(ref: number, text: string): "insert" | "done" | { e
       ? el
       : (inner ?? el))) as HTMLInputElement;
   const type = field.localName === "input" ? field.type : field.localName;
-  if (type === "select") return { error: "Это список: используй select" };
-  if (/^(checkbox|radio)$/.test(type)) return { error: "Это галочка или переключатель: используй click" };
-  if (type === "file") return { error: "Файлы на сайты агент не отправляет" };
-  if (/^(button|submit|reset|image)$/.test(type)) return { error: "Это кнопка: используй click" };
-  if (field.matches(":disabled") || field.readOnly === true) return { error: "Поле только для чтения" };
+  if (type === "select") return { error: say("Это список: используй select", "This is a list: use select") };
+  if (/^(checkbox|radio)$/.test(type))
+    return {
+      error: say(
+        "Это галочка или переключатель: используй click",
+        "This is a checkbox or a switch: use click",
+      ),
+    };
+  if (type === "file")
+    return { error: say("Файлы на сайты агент не отправляет", "The agent does not send files to websites") };
+  if (/^(button|submit|reset|image)$/.test(type))
+    return { error: say("Это кнопка: используй click", "This is a button: use click") };
+  if (field.matches(":disabled") || field.readOnly === true)
+    return { error: say("Поле только для чтения", "This field is read-only") };
   const FORMATS: Record<string, string> = {
-    date: "ГГГГ-ММ-ДД",
-    time: "ЧЧ:ММ",
-    month: "ГГГГ-ММ",
-    week: "ГГГГ-Wнн",
-    "datetime-local": "ГГГГ-ММ-ДДTЧЧ:ММ",
+    date: say("ГГГГ-ММ-ДД", "YYYY-MM-DD"),
+    time: say("ЧЧ:ММ", "HH:MM"),
+    month: say("ГГГГ-ММ", "YYYY-MM"),
+    week: say("ГГГГ-Wнн", "YYYY-Wnn"),
+    "datetime-local": say("ГГГГ-ММ-ДДTЧЧ:ММ", "YYYY-MM-DDTHH:MM"),
     color: "#rrggbb",
-    range: "число",
+    range: say("число", "a number"),
   };
   const format = FORMATS[type];
   if (format) {
@@ -280,7 +295,10 @@ export function prepareField(ref: number, text: string): "insert" | "done" | { e
       const now = field.value;
       field.value = old;
       return {
-        error: `Поле не приняло «${text.slice(0, 50)}»: нужен формат ${format}${now && now !== old ? `, ближайшее значение ${now}` : ""}`,
+        error: say(
+          `Поле не приняло «${text.slice(0, 50)}»: нужен формат ${format}${now && now !== old ? `, ближайшее значение ${now}` : ""}`,
+          `The field did not accept “${text.slice(0, 50)}”: the format must be ${format}${now && now !== old ? `, the nearest value is ${now}` : ""}`,
+        ),
       };
     }
     field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
@@ -293,7 +311,8 @@ export function prepareField(ref: number, text: string): "insert" | "done" | { e
   } else if (field.isContentEditable) {
     field.focus();
     getSelection()?.selectAllChildren(field);
-  } else return { error: "Сюда нельзя ввести текст: попробуй click" };
+  } else
+    return { error: say("Сюда нельзя ввести текст: попробуй click", "Text cannot be typed here: try click") };
   if (!text) document.execCommand("delete");
   return text ? "insert" : "done";
 }
@@ -310,12 +329,22 @@ export function fieldValue(ref: number): string {
 }
 
 /** Выбрать пункт списка по тексту или значению. */
-export function chooseOption(ref: number, wanted: string): { chosen: string } | { error: string } {
+export function chooseOption(
+  ref: number,
+  wanted: string,
+  en = false,
+): { chosen: string } | { error: string } {
+  const say = (ru: string, other: string) => (en ? other : ru);
   const el = (globalThis as unknown as { harness: Kept }).harness.refs.get(ref) as Element;
   const label = el.closest("label") as HTMLLabelElement | null;
   const list = (label?.control ?? el) as unknown as HTMLSelectElement;
   if (list.localName !== "select")
-    return { error: "Это не обычный список: открой его через click и нажми нужный пункт" };
+    return {
+      error: say(
+        "Это не обычный список: открой его через click и нажми нужный пункт",
+        "This is not a plain list: open it with click and click the item you need",
+      ),
+    };
   const plain = (s: string) =>
     s.normalize("NFC").toLowerCase().replaceAll("ё", "е").replace(/\s+/g, " ").trim();
   const all = [...list.options];
@@ -324,13 +353,23 @@ export function chooseOption(ref: number, wanted: string): { chosen: string } | 
   const found = same[0] ?? (like.length === 1 ? like[0] : undefined);
   if (!found)
     return {
-      error: `Нет пункта «${wanted.slice(0, 80)}». Есть: ${all
-        .slice(0, 40)
-        .map((o) => plain(o.text) && o.text.replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .join("; ")}`,
+      error: say(
+        `Нет пункта «${wanted.slice(0, 80)}». Есть: ${all
+          .slice(0, 40)
+          .map((o) => plain(o.text) && o.text.replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .join("; ")}`,
+        `There is no item “${wanted.slice(0, 80)}”. Available: ${all
+          .slice(0, 40)
+          .map((o) => plain(o.text) && o.text.replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .join("; ")}`,
+      ),
     };
-  if (found.disabled) return { error: `Пункт «${found.text.trim()}» недоступен` };
+  if (found.disabled)
+    return {
+      error: say(`Пункт «${found.text.trim()}» недоступен`, `Item “${found.text.trim()}” is disabled`),
+    };
   list.focus();
   if (list.multiple) found.selected = true;
   else list.value = found.value;

@@ -17,6 +17,7 @@ import {
 } from "@harness/browser";
 import type { ToolSchema } from "@harness/model";
 import type { ApprovalAction, Item } from "@harness/protocol";
+import { both, inLang, say } from "@harness/protocol";
 import { checkPermission, type PermissionRule, saveImage, ToolError, Workspace } from "@harness/tools";
 import { INSTRUCTION_FILES } from "./instructions.js";
 import type { PermissionCheck, ToolOutcome } from "./tool-host.js";
@@ -92,6 +93,7 @@ const MAX_NAME = 80;
 // ───────────────────────── что считается отправкой ─────────────────────────
 
 /** Кнопка, после которой что-то уходит, покупается или пропадает: спрашиваем каждый раз. */
+// не надпись: слова на кнопках сайтов
 const RISKY = new RegExp(
   [
     "оплат|купить|покупк|заказать|оформить|оформление|подтверд|отправ|забронир|брониров|записаться|подписа|отписа",
@@ -131,17 +133,24 @@ const value = (s: string) =>
     .trim()
     .replace(/\s*\n\s*/g, "\n    ")
     .replace(/[^\S\n]{5,}/g, " ") || "—";
-const quoted = (s: string, n?: number) => `«${short(s, n) || "без названия"}»`;
+const quoted = (s: string, n?: number) => `«${short(s, n) || say("без названия", "no name")}»`;
 const digitless = (s: string) => oneLine(s).replace(/\d+/g, "");
 const samePage = (a: string, b: string) => a.replace(/#.*$/, "") === b.replace(/#.*$/, "");
 
 // ───────────────────────── инструмент ─────────────────────────
 
-const SECRET =
-  "Это поле для пароля, банковской карты или кода: такие данные агент не вводит. Попроси пользователя: открыть панель «Браузер», нажать «Взять управление», сделать этот шаг и вернуть управление. На этом закончи ответ: страница останется открытой.";
-const FILE_STEP =
-  "Файлы на сайты агент не отправляет: пользователь выбирает файл сам — в панели «Браузер», кнопкой «Взять управление»";
-const HUMAN_WAS = "На этой странице работал пользователь. Вот что на ней сейчас.";
+const SECRET = both(
+  "Это поле для пароля, банковской карты или кода: такие данные агент не вводит. Попроси пользователя: открыть панель «Браузер», нажать «Взять управление», сделать этот шаг и вернуть управление. На этом закончи ответ: страница останется открытой.",
+  "This field is for a password, a bank card or a code: the agent does not enter such data. Ask the user to open the “Browser” panel, click “Take control”, do this step and hand control back. End your reply there: the page stays open.",
+);
+const FILE_STEP = both(
+  "Файлы на сайты агент не отправляет: пользователь выбирает файл сам — в панели «Браузер», кнопкой «Взять управление»",
+  "The agent does not send files to websites: the user picks the file themselves, in the “Browser” panel, with the “Take control” button",
+);
+const HUMAN_WAS = both(
+  "На этой странице работал пользователь. Вот что на ней сейчас.",
+  "The user has been working on this page. This is what is on it now.",
+);
 
 export class Browsing {
   private readonly browser: Browser;
@@ -216,7 +225,10 @@ export class Browsing {
     const key = JSON.stringify([action, c.args.ref, c.args.text, c.args.enter]);
     if (chat.idle.key === key && chat.idle.times >= MAX_IDLE)
       throw new BrowserError(
-        "Это действие уже дважды ничего не изменило, третий раз не нужен. Посмотри страницу через read или screenshot и попробуй другое",
+        say(
+          "Это действие уже дважды ничего не изменило, третий раз не нужен. Посмотри страницу через read или screenshot и попробуй другое",
+          "This action has already changed nothing twice, a third time is pointless. Look at the page with read or screenshot and try something else",
+        ),
       );
     switch (action) {
       case "open":
@@ -229,11 +241,16 @@ export class Browsing {
         });
       case "scroll":
         return this.look(c, async (tab, signal) =>
-          this.report(c, tab, "Страница прокручена до конца.", await tab.scroll({ signal })),
+          this.report(
+            c,
+            tab,
+            say("Страница прокручена до конца.", "The page is scrolled to the end."),
+            await tab.scroll({ signal }),
+          ),
         );
       case "back":
         return this.look(c, async (tab, signal) =>
-          this.report(c, tab, "Шаг назад.", await tab.back({ signal })),
+          this.report(c, tab, say("Шаг назад.", "One step back."), await tab.back({ signal })),
         );
       case "screenshot":
         return this.look(c, (tab, signal) => this.screenshot(c, tab, signal));
@@ -245,7 +262,10 @@ export class Browsing {
         return this.touch(c, action);
       default:
         throw new BrowserError(
-          `Нет действия «${action.slice(0, 40)}». Есть: open, read, click, type, select, scroll, back, screenshot, download`,
+          say(
+            `Нет действия «${action.slice(0, 40)}». Есть: open, read, click, type, select, scroll, back, screenshot, download`,
+            `There is no action “${action.slice(0, 40)}”. Available: open, read, click, type, select, scroll, back, screenshot, download`,
+          ),
         );
     }
   }
@@ -269,7 +289,10 @@ export class Browsing {
           const visit = await tab.goto(address, signal).catch((e) => {
             if (!(e instanceof BrowserError) || !tab.file) throw e;
             throw new BrowserError(
-              `${e.message}. Сохранить его в папку проекта: action download с этим же url`,
+              say(
+                `${e.message}. Сохранить его в папку проекта: action download с этим же url`,
+                `${e.message}. To save it to the project folder: action download with the same url`,
+              ),
             );
           });
           const s = await tab.look(signal);
@@ -284,7 +307,12 @@ export class Browsing {
         } catch (e) {
           // адрес без схемы: старые сайты и тестовые отвечают только по http
           const guessed = !/^[a-z][a-z\d+.-]*:\/\//i.test(input) && url.startsWith("https:");
-          if (!guessed || signal.aborted || !/соединиться|сертификат/.test((e as Error).message)) throw e;
+          if (
+            !guessed ||
+            signal.aborted ||
+            !/соединиться|сертификат|connect|certificate/.test((e as Error).message)
+          )
+            throw e;
           return { ...(await go(url.replace(/^https:/, "http:"))), asked: url };
         }
       },
@@ -317,9 +345,12 @@ export class Browsing {
     if (closed?.action === "deny") return { content: denied(siteOf(url as URL), closed), isError: true };
     const skipped = /^(open|read)$/.test(String(c.args.action))
       ? ""
-      : " Твоё действие не выполнено: реши, нужно ли оно ещё.";
+      : say(
+          " Твоё действие не выполнено: реши, нужно ли оно ещё.",
+          " Your action was not performed: decide whether it is still needed.",
+        );
     return pageOutcome(s, { partial: false, refused: tab.refused, from: 1 }, [
-      HUMAN_WAS + skipped,
+      inLang(HUMAN_WAS) + skipped,
       ...held(tab),
     ]);
   }
@@ -328,13 +359,19 @@ export class Browsing {
     const { images } = this.opts;
     if (!images || images.vision === false)
       throw new BrowserError(
-        "Снимок не поможет: текущая модель не видит картинок. Читай страницу текстом: read",
+        say(
+          "Снимок не поможет: текущая модель не видит картинок. Читай страницу текстом: read",
+          "A screenshot will not help: the current model cannot see images. Read the page as text: read",
+        ),
       );
     const at = await tab.look(signal);
     const near = c.args.ref === undefined ? 0 : await tab.show(ref(c), signal);
     const shot = await tab.screenshot(signal, near);
     return {
-      content: `Снимок видимой части страницы ${readableUrl(at.url)}, ${shot.width}×${shot.height}. Нажимать — по номерам из текста страницы, а не по снимку.`,
+      content: say(
+        `Снимок видимой части страницы ${readableUrl(at.url)}, ${shot.width}×${shot.height}. Нажимать — по номерам из текста страницы, а не по снимку.`,
+        `Screenshot of the visible part of ${readableUrl(at.url)}, ${shot.width}×${shot.height}. Click by the numbers from the page text, not by the screenshot.`,
+      ),
       images: [await saveImage(shot, images.dir)],
       metadata: { url: at.url, title: visible(at.title) },
     };
@@ -352,23 +389,32 @@ export class Browsing {
     if (tab.touched)
       return {
         check: { action: "allow" },
-        run: async (signal) => (await fresh(signal)) ?? { content: HUMAN_WAS },
+        run: async (signal) => (await fresh(signal)) ?? { content: inLang(HUMAN_WAS) },
       };
     const text = String(c.args.text ?? "");
     const enter = action === "type" && c.args.enter === true;
-    if (action === "select" && !text) throw new BrowserError("Нужен text: какой пункт списка выбрать");
+    if (action === "select" && !text)
+      throw new BrowserError(
+        say("Нужен text: какой пункт списка выбрать", "text is required: which list item to select"),
+      );
     const t = await tab.inspect(n, c.signal);
     await this.usable(tab, n, t, c.signal);
     if (action === "type" && (t.secret || looksLikeCard(text)))
-      return { check: { action: "deny", reason: SECRET }, run: async () => ({ content: SECRET }) };
+      return {
+        check: { action: "deny", reason: inLang(SECRET) },
+        run: async () => ({ content: inLang(SECRET) }),
+      };
 
     const name = quoted(t.name);
     const what =
       action === "click"
-        ? `Нажать ${name}`
+        ? say(`Нажать ${name}`, `Click ${name}`)
         : action === "select"
-          ? `Выбрать ${quoted(text)} в списке ${name}`
-          : `Ввести ${text ? `«${value(text)}»` : "пустое значение"} в поле ${name}${enter ? " и нажать Enter" : ""}`;
+          ? say(`Выбрать ${quoted(text)} в списке ${name}`, `Select ${quoted(text)} in the list ${name}`)
+          : say(
+              `Ввести ${text ? `«${value(text)}»` : "пустое значение"} в поле ${name}${enter ? " и нажать Enter" : ""}`,
+              `Type ${text ? `“${value(text)}”` : "an empty value"} into the field ${name}${enter ? " and press Enter" : ""}`,
+            );
     const site = siteOf(new URL(t.url));
     const rule = `${BROWSER}:${site}`;
     const rules = this.opts.rules?.(c.cwd);
@@ -398,7 +444,10 @@ export class Browsing {
           : !now.gone && now.name === t.name;
         if (!same)
           throw new BrowserError(
-            "Пока пользователь отвечал, страница изменилась, поэтому ничего не нажато. Покажи её через read и повтори",
+            say(
+              "Пока пользователь отвечал, страница изменилась, поэтому ничего не нажато. Покажи её через read и повтори",
+              "The page changed while the user was answering, so nothing was clicked. Show it with read and try again",
+            ),
           );
       }
       const from = t.url;
@@ -431,14 +480,20 @@ export class Browsing {
         action: "ask",
         request: {
           kind: "site",
-          summary: `${BROWSER}: действия на ${site}`,
+          summary: say(`${BROWSER}: действия на ${site}`, `${BROWSER}: actions on ${site}`),
           detail: what,
           ...(own
-            ? { note: "Для этого сайта стоит правило «спрашивать».", once: true }
+            ? {
+                note: say("Для этого сайта стоит правило «спрашивать».", "This website has an “ask” rule."),
+                once: true,
+              }
             : {
                 rule,
                 chat: true,
-                note: "Дальше в этом чате агент сможет нажимать и заполнять поля на этом сайте без вопросов. Отправку, покупку и удаление подтверждаешь каждый раз.",
+                note: say(
+                  "Дальше в этом чате агент сможет нажимать и заполнять поля на этом сайте без вопросов. Отправку, покупку и удаление подтверждаешь каждый раз.",
+                  "From now on in this chat the agent can click and fill in fields on this website without asking. You still confirm every submission, purchase and deletion.",
+                ),
               }),
         },
       },
@@ -449,16 +504,27 @@ export class Browsing {
   /** Можно ли действовать на элементе и тот ли это элемент, который видела модель. */
   private async usable(tab: Tab, n: number, t: Target, signal: AbortSignal): Promise<void> {
     if (t.gone)
-      throw new BrowserError(`Элемента #${n} ${quoted(t.was)} на странице больше нет. Покажи её через read`);
-    if (t.kind === "file") throw new BrowserError(FILE_STEP);
+      throw new BrowserError(
+        say(
+          `Элемента #${n} ${quoted(t.was)} на странице больше нет. Покажи её через read`,
+          `Element #${n} ${quoted(t.was)} is no longer on the page. Show it with read`,
+        ),
+      );
+    if (t.kind === "file") throw new BrowserError(inLang(FILE_STEP));
     if (t.disabled)
       throw new BrowserError(
-        `${quoted(t.name)} сейчас недоступно: возможно, сначала нужно заполнить или выбрать что-то ещё`,
+        say(
+          `${quoted(t.name)} сейчас недоступно: возможно, сначала нужно заполнить или выбрать что-то ещё`,
+          `${quoted(t.name)} is disabled now: perhaps something else has to be filled in or selected first`,
+        ),
       );
     if (digitless(t.name) !== digitless(t.was)) {
       await tab.look(signal);
       throw new BrowserError(
-        `Элемент #${n} изменился: был ${quoted(t.was)}, стал ${quoted(t.name)}. Ничего не нажато; если нужен именно он, повтори`,
+        say(
+          `Элемент #${n} изменился: был ${quoted(t.was)}, стал ${quoted(t.name)}. Ничего не нажато; если нужен именно он, повтори`,
+          `Element #${n} has changed: it was ${quoted(t.was)}, now it is ${quoted(t.name)}. Nothing was clicked; if this is the one you need, try again`,
+        ),
       );
     }
   }
@@ -481,29 +547,54 @@ export class Browsing {
       if (form.method === "get" && to === page && (typed !== undefined || !RISKY.test(t.name)))
         return undefined;
       const fields = form.fields.map(
-        (f) => `${oneLine(f.name) || "поле без названия"}: ${value((f.self ? typed : undefined) ?? f.value)}`,
+        (f) =>
+          `${oneLine(f.name) || say("поле без названия", "a field with no name")}: ${value((f.self ? typed : undefined) ?? f.value)}`,
       );
       return card(
-        `отправить форму ${typed === undefined ? `${label} ` : ""}на ${to}`,
+        say(
+          `отправить форму ${typed === undefined ? `${label} ` : ""}на ${to}`,
+          `submit the form ${typed === undefined ? `${label} ` : ""}to ${to}`,
+        ),
         [
-          `Куда: ${readableUrl(form.action)}`,
+          say(`Куда: ${readableUrl(form.action)}`, `To: ${readableUrl(form.action)}`),
           ...fields,
-          ...(form.hidden ? [`Скрытых полей, которые заполнил сам сайт: ${form.hidden}`] : []),
+          ...(form.hidden
+            ? [
+                say(
+                  `Скрытых полей, которые заполнил сам сайт: ${form.hidden}`,
+                  `Hidden fields filled in by the website itself: ${form.hidden}`,
+                ),
+              ]
+            : []),
         ].join("\n"),
-        to === page ? undefined : `Страница открыта на ${page}, а данные уйдут на другой сайт: ${to}.`,
+        to === page
+          ? undefined
+          : say(
+              `Страница открыта на ${page}, а данные уйдут на другой сайт: ${to}.`,
+              `The page is open on ${page}, but the data will go to another website: ${to}.`,
+            ),
       );
     }
     if (typed !== undefined)
-      return t.search ? undefined : card(`ввести и отправить на ${page}`, `Поле ${label}: ${value(typed)}`);
+      return t.search
+        ? undefined
+        : card(
+            say(`ввести и отправить на ${page}`, `type and submit on ${page}`),
+            say(`Поле ${label}: ${value(typed)}`, `Field ${label}: ${value(typed)}`),
+          );
     const risky = t.kind === "link" ? RISKY_LINK.test(t.name) : t.kind !== "check" && RISKY.test(t.name);
     if (!risky) return undefined;
     const near = tab.around(n).map((l) => visible(l).replace(/ #\d+/g, ""));
     return card(
-      `нажать ${label} на ${page}`,
+      say(`нажать ${label} на ${page}`, `click ${label} on ${page}`),
       [
-        `Страница: ${readableUrl(t.url)}`,
-        ...(t.href && t.kind === "link" ? [`Ссылка: ${readableUrl(t.href)}`] : []),
-        ...(near.length ? ["", "Рядом на странице:", near.join("\n").slice(0, 2_000)] : []),
+        say(`Страница: ${readableUrl(t.url)}`, `Page: ${readableUrl(t.url)}`),
+        ...(t.href && t.kind === "link"
+          ? [say(`Ссылка: ${readableUrl(t.href)}`, `Link: ${readableUrl(t.href)}`)]
+          : []),
+        ...(near.length
+          ? ["", say("Рядом на странице:", "Nearby on the page:"), near.join("\n").slice(0, 2_000)]
+          : []),
       ].join("\n"),
     );
   }
@@ -516,7 +607,10 @@ export class Browsing {
       const t = await this.tab(c).inspect(ref(c), c.signal);
       if (!t.href)
         throw new BrowserError(
-          `У ${quoted(t.name || t.was)} нет адреса файла. Нажми через click: если сайт отдаст файл, я скажу его адрес`,
+          say(
+            `У ${quoted(t.name || t.was)} нет адреса файла. Нажми через click: если сайт отдаст файл, я скажу его адрес`,
+            `${quoted(t.name || t.was)} has no file address. Click it with click: if the website returns a file, I will tell you its address`,
+          ),
         );
       url = t.href;
     }
@@ -534,7 +628,10 @@ export class Browsing {
     const name = basename(path);
     if (INSTRUCTION_FILES.some((f) => f.toLowerCase() === name.toLowerCase()))
       throw new BrowserError(
-        `Под именем ${name} сохранять нельзя: такие файлы агент читает как инструкции. Дай другое имя`,
+        say(
+          `Под именем ${name} сохранять нельзя: такие файлы агент читает как инструкции. Дай другое имя`,
+          `A file cannot be saved as ${name}: the agent reads such files as instructions. Give it another name`,
+        ),
       );
     const edit = rules && checkPermission({ callId: "", name: "write_file", args: { path } }, c.cwd, rules);
     if (edit?.action === "deny") return { check: edit, run: async () => ({ content: "" }) };
@@ -547,7 +644,10 @@ export class Browsing {
         // за время скачивания такой файл мог появиться: чужое не перезаписываем
         await copyFile(join(dir, "file"), path, constants.COPYFILE_EXCL);
         return {
-          content: `Файл сохранён: ${path} (${bytes(got.bytes)}${got.type ? `, ${short(got.type)}` : ""}).`,
+          content: say(
+            `Файл сохранён: ${path} (${bytes(got.bytes)}${got.type ? `, ${short(got.type)}` : ""}).`,
+            `File saved: ${path} (${bytes(got.bytes)}${got.type ? `, ${short(got.type)}` : ""}).`,
+          ),
           fileChanges: [{ path, kind: "create" }],
           metadata: { ...(tab.seen ? { url: tab.seen.url } : {}), file: path },
         };
@@ -558,11 +658,22 @@ export class Browsing {
     if (!rules) return { check: { action: "allow" }, writes: true, run };
     const request: ApprovalAction = {
       kind: "site",
-      summary: `${BROWSER}: скачать ${quoted(name)} с ${site}`,
-      detail: `Адрес: ${readableUrl(at)}\nСохранить: ${path}`,
+      summary: say(
+        `${BROWSER}: скачать ${quoted(name)} с ${site}`,
+        `${BROWSER}: download ${quoted(name)} from ${site}`,
+      ),
+      detail: say(
+        `Адрес: ${readableUrl(at)}\nСохранить: ${path}`,
+        `Address: ${readableUrl(at)}\nSave to: ${path}`,
+      ),
       once: true,
       ...(PROGRAM.test(name)
-        ? { note: "Это программа или скрипт. Не запускай, если не доверяешь этому сайту." }
+        ? {
+            note: say(
+              "Это программа или скрипт. Не запускай, если не доверяешь этому сайту.",
+              "This is a program or a script. Do not run it unless you trust this website.",
+            ),
+          }
         : {}),
     };
     return { check: { action: "ask", request }, writes: true, run };
@@ -581,7 +692,10 @@ export class Browsing {
     const open = tab ? this.browser.find(c.chat, tab) : undefined;
     if (!open)
       throw new BrowserError(
-        "Страница не открыта или уже закрыта: ей долго не пользовались либо её закрыл пользователь. Начни с open",
+        say(
+          "Страница не открыта или уже закрыта: ей долго не пользовались либо её закрыл пользователь. Начни с open",
+          "The page is not open or is already closed: it was unused for a long time or the user closed it. Start with open",
+        ),
       );
     return open;
   }
@@ -602,7 +716,7 @@ export class Browsing {
   }
 
   private address(c: BrowseCall, input: string): string {
-    if (!input) throw new BrowserError("Нужен url: адрес страницы");
+    if (!input) throw new BrowserError(say("Нужен url: адрес страницы", "url is required: the page address"));
     if (!/^\/(?!\/)/.test(input)) return pageUrl(input);
     const seen = this.tab(c).seen;
     return pageUrl(new URL(input, seen?.url).href);
@@ -623,7 +737,10 @@ export class Browsing {
       });
       return {
         ...page,
-        content: `${notes.join("\n")}\nОткрылась страница.\n${page.content}`,
+        content: say(
+          `${notes.join("\n")}\nОткрылась страница.\n${page.content}`,
+          `${notes.join("\n")}\nA page opened.\n${page.content}`,
+        ),
         metadata: { ...page.metadata, ...base },
         links: [...(page.links ?? []), ...(r.file ? [r.file.url] : [])],
       };
@@ -644,11 +761,17 @@ export class Browsing {
     if (diff === null) {
       const p = part({ lines: after }, 1);
       shown = p.text;
-      view = `Страница изменилась целиком${range(p)}:\n${p.text}`;
+      view = say(
+        `Страница изменилась целиком${range(p)}:\n${p.text}`,
+        `The whole page changed${range(p)}:\n${p.text}`,
+      );
     } else if (diff.text) {
       shown = diff.text;
-      view = `На странице изменилось («+» — появилось или стало таким, «−» — исчезло):\n${diff.text}`;
-    } else if (!own) view = "На странице ничего не изменилось.";
+      view = say(
+        `На странице изменилось («+» — появилось или стало таким, «−» — исчезло):\n${diff.text}`,
+        `Changes on the page (“+” means appeared or became so, “−” means gone):\n${diff.text}`,
+      );
+    } else if (!own) view = say("На странице ничего не изменилось.", "Nothing changed on the page.");
     // кнопка осталась — список не кончился; в изменениях её нет, поэтому говорим отдельно
     const rest = /^(click|scroll)$/.test(base.action) ? restPart(after) : "";
     return {
@@ -679,14 +802,24 @@ function safe(p: Plan): Plan {
 function ref(c: BrowseCall): number {
   const n = Number(c.args.ref);
   if (!Number.isInteger(n) || n < 1)
-    throw new BrowserError("Нужен ref: номер элемента из текста страницы, например 5 для «#5»");
+    throw new BrowserError(
+      say(
+        "Нужен ref: номер элемента из текста страницы, например 5 для «#5»",
+        "ref is required: the element number from the page text, for example 5 for “#5”",
+      ),
+    );
   return n;
 }
 
 const held = (tab: Tab): string[] => {
   const to = tab.takeHeld();
   return to
-    ? [`Страница сама хотела отправить форму на ${to}; без согласия пользователя отправка остановлена.`]
+    ? [
+        say(
+          `Страница сама хотела отправить форму на ${to}; без согласия пользователя отправка остановлена.`,
+          `The page itself tried to submit a form to ${to}; without the user's consent the submission was stopped.`,
+        ),
+      ]
     : [];
 };
 
@@ -696,16 +829,25 @@ function wantsMore(t: Target, site: string, r: Acted): ApprovalAction | undefine
   if (r.held)
     return {
       kind: "site",
-      summary: `${BROWSER}: отправить форму на ${r.held}`,
-      detail: `Нажатие на ${quoted(t.name)} отправляет форму.\nСтраница: ${readableUrl(t.url)}`,
-      note: "По надписи этого не видно: форму отправляет скрипт страницы.",
+      summary: say(`${BROWSER}: отправить форму на ${r.held}`, `${BROWSER}: submit a form to ${r.held}`),
+      detail: say(
+        `Нажатие на ${quoted(t.name)} отправляет форму.\nСтраница: ${readableUrl(t.url)}`,
+        `Clicking ${quoted(t.name)} submits a form.\nPage: ${readableUrl(t.url)}`,
+      ),
+      note: say(
+        "По надписи этого не видно: форму отправляет скрипт страницы.",
+        "The label does not show this: the form is submitted by a script on the page.",
+      ),
       once: true,
     };
   if (question)
     return {
       kind: "site",
-      summary: `${BROWSER}: подтвердить на ${site}`,
-      detail: `Сайт спрашивает: ${quoted(question.text, 300)}\nПосле нажатия на ${quoted(t.name)}`,
+      summary: say(`${BROWSER}: подтвердить на ${site}`, `${BROWSER}: confirm on ${site}`),
+      detail: say(
+        `Сайт спрашивает: ${quoted(question.text, 300)}\nПосле нажатия на ${quoted(t.name)}`,
+        `The website asks: ${quoted(question.text, 300)}\nAfter clicking ${quoted(t.name)}`,
+      ),
       once: true,
     };
 }
@@ -718,38 +860,68 @@ function doneText(
   r: Acted,
 ): string {
   const name = quoted(t.name);
-  if (action === "click") return `Нажато: ${name}.`;
-  if (action === "select") return `Выбрано ${quoted(text)} в списке ${name}.`;
+  if (action === "click") return say(`Нажато: ${name}.`, `Clicked: ${name}.`);
+  if (action === "select")
+    return say(`Выбрано ${quoted(text)} в списке ${name}.`, `Selected ${quoted(text)} in the list ${name}.`);
   const now = r.value === undefined ? text : visible(r.value);
   const kept = now.trim() === text.trim();
-  return `${kept ? "" : `Сайт изменил введённое. `}В поле ${name} теперь ${now ? quoted(now, 200) : "пусто"}.${enter ? " Нажат Enter." : ""}`;
+  return say(
+    `${kept ? "" : `Сайт изменил введённое. `}В поле ${name} теперь ${now ? quoted(now, 200) : "пусто"}.${enter ? " Нажат Enter." : ""}`,
+    `${kept ? "" : "The website changed what was typed. "}Field ${name} now contains ${now ? quoted(now, 200) : "nothing"}.${enter ? " Enter was pressed." : ""}`,
+  );
 }
 
 function notesOf(r: Acted): string[] {
   return [
-    ...r.asked.map((a) => `Сайт показал окно: ${quoted(a.text, 300)}. Ответ: ${a.yes ? "да" : "нет"}.`),
+    ...r.asked.map((a) =>
+      say(
+        `Сайт показал окно: ${quoted(a.text, 300)}. Ответ: ${a.yes ? "да" : "нет"}.`,
+        `The website showed a dialog: ${quoted(a.text, 300)}. Answer: ${a.yes ? "yes" : "no"}.`,
+      ),
+    ),
     ...(r.held
-      ? [`Сайт хотел отправить форму на ${r.held}; без согласия пользователя отправка остановлена.`]
+      ? [
+          say(
+            `Сайт хотел отправить форму на ${r.held}; без согласия пользователя отправка остановлена.`,
+            `The website tried to submit a form to ${r.held}; without the user's consent the submission was stopped.`,
+          ),
+        ]
       : []),
     ...(r.file
       ? [
-          `Сайт отдал файл ${quoted(r.file.name)}${r.file.type ? ` (${short(r.file.type)})` : ""}. Он не сохранён. ${/^https?:/i.test(r.file.url) ? `Сохранить: {"action": "download", "url": "${readableUrl(r.file.url)}"}` : "Сохранить его нельзя: файл создан самой страницей."}`,
+          say(
+            `Сайт отдал файл ${quoted(r.file.name)}${r.file.type ? ` (${short(r.file.type)})` : ""}. Он не сохранён. ${/^https?:/i.test(r.file.url) ? `Сохранить: {"action": "download", "url": "${readableUrl(r.file.url)}"}` : "Сохранить его нельзя: файл создан самой страницей."}`,
+            `The website returned the file ${quoted(r.file.name)}${r.file.type ? ` (${short(r.file.type)})` : ""}. It was not saved. ${/^https?:/i.test(r.file.url) ? `To save it: {"action": "download", "url": "${readableUrl(r.file.url)}"}` : "It cannot be saved: the page itself created the file."}`,
+          ),
         ]
       : []),
-    ...(r.chooser ? [`Сайт просит выбрать файл. ${FILE_STEP}.`] : []),
+    ...(r.chooser
+      ? [
+          say(
+            `Сайт просит выбрать файл. ${inLang(FILE_STEP)}.`,
+            `The website asks to choose a file. ${inLang(FILE_STEP)}.`,
+          ),
+        ]
+      : []),
   ];
 }
 
 const range = (p: { from: number; to: number; total: number }) =>
   p.from === 1 && p.to === p.total
     ? ""
-    : ` [строки ${p.from}–${p.to} из ${p.total}${p.to < p.total ? `; дальше — read с from: ${p.to + 1}` : ""}]`;
+    : say(
+        ` [строки ${p.from}–${p.to} из ${p.total}${p.to < p.total ? `; дальше — read с from: ${p.to + 1}` : ""}]`,
+        ` [lines ${p.from}–${p.to} of ${p.total}${p.to < p.total ? `; to continue, read with from: ${p.to + 1}` : ""}]`,
+      );
 
 /** Список, который продолжается за кнопкой: без этой строки модель принимает его за полный. */
 function restPart(lines: string[]): string {
   const b = moreButton(lines);
   return b?.ref
-    ? `[Здесь не всё: остальное открывает кнопка «${b.name}» #${b.ref}. Точно такого, как просили, пока нет — нажми её; похожее не подставляй]`
+    ? say(
+        `[Здесь не всё: остальное открывает кнопка «${b.name}» #${b.ref}. Точно такого, как просили, пока нет — нажми её; похожее не подставляй]`,
+        `[This is not everything: the button “${b.name}” #${b.ref} opens the rest. The exact thing you were asked for is not here yet, so click it; do not substitute something similar]`,
+      )
     : "";
 }
 
@@ -760,12 +932,24 @@ function pageOutcome(
 ): BrowseOutcome {
   const page = toPage(s, visit, visit.refused);
   const p = part(page, visit.from);
-  const saving = `Сохранить: {"action": "download", "url": "${readableUrl(s.url)}"}`;
+  const saving = say(
+    `Сохранить: {"action": "download", "url": "${readableUrl(s.url)}"}`,
+    `To save it: {"action": "download", "url": "${readableUrl(s.url)}"}`,
+  );
   const text = s.file
-    ? `[Это не страница, а файл (${short(s.file)}). ${saving}. PDF и картинки потом открывает read_file]`
+    ? say(
+        `[Это не страница, а файл (${short(s.file)}). ${saving}. PDF и картинки потом открывает read_file]`,
+        `[This is not a page but a file (${short(s.file)}). ${saving}. read_file can open PDFs and images afterwards]`,
+      )
     : p.total
-      ? `Строки ${p.from}–${p.to} из ${p.total}${p.to < p.total ? `; дальше — read с from: ${p.to + 1}` : ""}. Номера вида #5 — для ref.\n${p.text}`
-      : "[На странице нет текста: возможно, она ещё грузится или это картинка — попробуй read или screenshot]";
+      ? say(
+          `Строки ${p.from}–${p.to} из ${p.total}${p.to < p.total ? `; дальше — read с from: ${p.to + 1}` : ""}. Номера вида #5 — для ref.\n${p.text}`,
+          `Lines ${p.from}–${p.to} of ${p.total}${p.to < p.total ? `; to continue, read with from: ${p.to + 1}` : ""}. Numbers like #5 are for ref.\n${p.text}`,
+        )
+      : say(
+          "[На странице нет текста: возможно, она ещё грузится или это картинка — попробуй read или screenshot]",
+          "[There is no text on the page: it may still be loading or it is an image; try read or screenshot]",
+        );
   const rest = p.to < p.total ? "" : restPart(page.lines);
   return {
     content: [...notes, head(page), "", text, ...(rest ? [rest] : [])].join("\n"),
@@ -822,7 +1006,8 @@ export function pageChanges(was: string[], now: string[], own = ""): { text: str
     // строка, вместо которой стала другая, модели не нужна
     if (!come.length && gone.length) {
       out.push(...gone.slice(0, 5).map((l) => `− ${short(l.trim(), 100)}`));
-      if (gone.length > 5) out.push(`− и ещё строк: ${gone.length - 5}`);
+      if (gone.length > 5)
+        out.push(say(`− и ещё строк: ${gone.length - 5}`, `− and more lines: ${gone.length - 5}`));
     }
     gone = [];
     come = [];
@@ -839,7 +1024,13 @@ export function pageChanges(was: string[], now: string[], own = ""): { text: str
   }
   flush();
   if (after.length > 20 && fresh > PART_CHARS / 2 && fresh > 0.7 * size(now)) return null;
-  if (more) out.push(`[изменений больше: дальше — read с from: ${more}]`);
+  if (more)
+    out.push(
+      say(
+        `[изменений больше: дальше — read с from: ${more}]`,
+        `[there are more changes: to continue, read with from: ${more}]`,
+      ),
+    );
   return { text: out.join("\n") };
 }
 
@@ -863,7 +1054,7 @@ export function safeName(raw: string): string {
     .replace(/\s+/g, " ")
     .replace(/^[\s.-]+|[\s.]+$/g, "");
   const ext = extname(name).slice(0, 12);
-  return name.length > 100 ? name.slice(0, 100 - ext.length) + ext : name || "файл";
+  return name.length > 100 ? name.slice(0, 100 - ext.length) + ext : name || say("файл", "file");
 }
 
 /** Свободный путь в папке проекта: существующие файлы не трогаем. */
@@ -876,45 +1067,77 @@ async function freePath(cwd: string, asked: string, named: string): Promise<stri
     const p = i === 1 ? path : `${path.slice(0, path.length - ext.length)} (${i})${ext}`;
     if (!(await stat(p).catch(() => null))) return ws.show(p);
   }
-  throw new BrowserError("В папке слишком много файлов с таким именем: дай другое");
+  throw new BrowserError(
+    say(
+      "В папке слишком много файлов с таким именем: дай другое",
+      "The folder has too many files with this name: give another one",
+    ),
+  );
 }
 
 const bytes = (n: number) =>
   n < 1024
-    ? `${n} Б`
+    ? say(`${n} Б`, `${n} B`)
     : n < 1024 * 1024
-      ? `${Math.round(n / 1024)} КБ`
-      : `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`;
+      ? say(`${Math.round(n / 1024)} КБ`, `${Math.round(n / 1024)} KB`)
+      : say(`${(n / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`, `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 // ───────────────────────── что видит модель ─────────────────────────
 
 export const browserSchema: ToolSchema = {
   name: BROWSER,
-  description:
+  description: both(
     "Действовать на сайте: нажать, заполнить и отправить форму, выбрать, скачать файл. Просто прочитать страницу — web_fetch. " +
-    "Начни с open: придёт текст страницы, у элементов номера вида #5. Дальше действуй по номерам в ref; в ответ приходит то, что изменилось. " +
-    "Номера не меняются, пока открыта та же страница: поля можно заполнять подряд. " +
-    'Примеры: {"action": "open", "url": "https://example.com/form"}, {"action": "type", "ref": 5, "text": "Аня"}, {"action": "select", "ref": 6, "text": "Астана"}, {"action": "click", "ref": 7}',
+      "Начни с open: придёт текст страницы, у элементов номера вида #5. Дальше действуй по номерам в ref; в ответ приходит то, что изменилось. " +
+      "Номера не меняются, пока открыта та же страница: поля можно заполнять подряд. " +
+      'Примеры: {"action": "open", "url": "https://example.com/form"}, {"action": "type", "ref": 5, "text": "Аня"}, {"action": "select", "ref": 6, "text": "Астана"}, {"action": "click", "ref": 7}',
+    'Act on a website: click, fill in and submit a form, select, download a file. To just read a page use web_fetch. Start with open: you get the page text, elements have numbers like #5. Then act by these numbers in ref; the reply shows what changed. Numbers stay the same while the same page is open, so you can fill in fields one after another. Examples: {"action": "open", "url": "https://example.com/form"}, {"action": "type", "ref": 5, "text": "Anna"}, {"action": "select", "ref": 6, "text": "London"}, {"action": "click", "ref": 7}',
+  ),
   parameters: {
     type: "object",
     properties: {
       action: {
         type: "string",
         enum: ["open", "read", "click", "type", "select", "scroll", "back", "screenshot", "download"],
-        description:
+        description: both(
           "open — открыть url; read — показать страницу заново; click — нажать; type — заменить текст поля; select — выбрать пункт списка; scroll — прокрутить до конца; back — назад; screenshot — посмотреть картинкой, если текста мало; download — сохранить файл в папку проекта",
+          "open: open the url; read: show the page again; click: click; type: replace the text of a field; select: select a list item; scroll: scroll to the end; back: go back; screenshot: look at it as an image when the text is not enough; download: save a file to the project folder",
+        ),
       },
-      url: { type: "string", description: "Адрес для open или download" },
-      ref: { type: "integer", minimum: 1, description: "Номер элемента: 5 для «#5»" },
+      url: {
+        type: "string",
+        description: both("Адрес для open или download", "Address for open or download"),
+      },
+      ref: {
+        type: "integer",
+        minimum: 1,
+        description: both("Номер элемента: 5 для «#5»", "Element number: 5 for “#5”"),
+      },
       text: {
         type: "string",
-        description: "Для type — что ввести (дата: ГГГГ-ММ-ДД), для select — пункт списка",
+        description: both(
+          "Для type — что ввести (дата: ГГГГ-ММ-ДД), для select — пункт списка",
+          "For type: what to enter (dates as YYYY-MM-DD); for select: the list item",
+        ),
       },
-      enter: { type: "boolean", description: "Для type: после ввода нажать Enter (по умолчанию нет)" },
-      from: { type: "integer", minimum: 1, description: "Для read: с какой строки" },
+      enter: {
+        type: "boolean",
+        description: both(
+          "Для type: после ввода нажать Enter (по умолчанию нет)",
+          "For type: press Enter after typing (no by default)",
+        ),
+      },
+      from: {
+        type: "integer",
+        minimum: 1,
+        description: both("Для read: с какой строки", "For read: the line to start from"),
+      },
       file: {
         type: "string",
-        description: "Для download: имя файла в папке проекта (по умолчанию — как у сайта)",
+        description: both(
+          "Для download: имя файла в папке проекта (по умолчанию — как у сайта)",
+          "For download: file name in the project folder (the website's name by default)",
+        ),
       },
     },
     required: ["action"],
@@ -923,11 +1146,21 @@ export const browserSchema: ToolSchema = {
 };
 
 /** Дописывается к подсказке про интернет, если окно умеет действовать. */
-export const BROWSER_HINT = `
+export const BROWSER_HINT = both(
+  `
 - browser действует на сайте: нажимает, заполняет поля, скачивает. Читать через него незачем: для этого web_fetch.
 - Делай только то, о чём просил пользователь. Галочки, рассылки и услуги, о которых он не говорил, не включай; в окне про cookie выбирай «только необходимые».
 - В поля вводи то, что дал пользователь. Сайт просит другой формат — те же цифры в том же порядке, меняются только пробелы, скобки и дефисы. Образец из подсказки сайта и выдуманные данные не вводи: не выходит — спроси пользователя.
 - Отправку, покупку, удаление и скачивание пользователь подтверждает сам. Отказался — не ищи обход: остановись и скажи, что не сделано.
 - Готово — только когда это подтвердил сайт: номер, сообщение, новая страница. Нет подтверждения — так и скажи.
 - Пароли, номера карт и коды из СМС не вводи: этот шаг пользователь делает сам, в панели «Браузер» кнопкой «Взять управление». Попроси его и закончи ответ.
-- Страница остаётся открытой и после твоего ответа. Пользователь мог сам что-то на ней сделать, поэтому продолжай с read: open начнёт её заново.`;
+- Страница остаётся открытой и после твоего ответа. Пользователь мог сам что-то на ней сделать, поэтому продолжай с read: open начнёт её заново.`,
+  `
+- browser acts on a website: it clicks, fills in fields, downloads. Do not use it for reading: that is what web_fetch is for.
+- Do only what the user asked for. Do not turn on checkboxes, newsletters or services they did not mention; in a cookie dialog choose “only necessary”.
+- Enter into fields what the user gave you. If the website wants another format, use the same digits in the same order, only spaces, brackets and hyphens change. Do not enter the sample from the website's hint or invented data: if it does not work, ask the user.
+- The user confirms submissions, purchases, deletions and downloads themselves. If they refused, do not look for a way around: stop and say what was not done.
+- It is done only when the website has confirmed it: a number, a message, a new page. If there is no confirmation, say so.
+- Do not enter passwords, card numbers or SMS codes: the user does this step themselves, in the “Browser” panel with the “Take control” button. Ask them to and end your reply.
+- The page stays open after your reply. The user may have done something on it, so continue with read: open would start it over.`,
+);

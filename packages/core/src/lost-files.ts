@@ -1,3 +1,4 @@
+import { both, inLang, say } from "@harness/protocol";
 import type { LostFile } from "./snapshots.js";
 
 /**
@@ -6,9 +7,9 @@ import type { LostFile } from "./snapshots.js";
  */
 
 const TITLES: Record<LostFile["kind"], string> = {
-  deleted: "удалены",
-  overwritten: "затёрты другим файлом",
-  emptied: "стали пустыми",
+  deleted: both("удалены", "deleted"),
+  overwritten: both("затёрты другим файлом", "overwritten with another file"),
+  emptied: both("стали пустыми", "became empty"),
 };
 const SHOWN = 10;
 const KEPT = 100;
@@ -20,16 +21,23 @@ export function lostNotice(lost: LostFile[]): string {
   const lines = (Object.keys(TITLES) as LostFile["kind"][]).flatMap((kind) => {
     const of = lost.filter((f) => f.kind === kind);
     if (!of.length) return [];
-    const rest = of.length > SHOWN ? ` и ещё ${of.length - SHOWN}` : "";
+    const rest =
+      of.length > SHOWN ? say(` и ещё ${of.length - SHOWN}`, ` and ${of.length - SHOWN} more`) : "";
     const names = of.slice(0, SHOWN).map((f) => `«${safe(f.path)}»`);
-    return [`- ${TITLES[kind]} (${of.length}): ${names.join(", ")}${rest}`];
+    return [`- ${inLang(TITLES[kind])} (${of.length}): ${names.join(", ")}${rest}`];
   });
   return [
-    `[Проверка файлов: после этой команды пропало содержимое файлов: ${lost.length}. Копий в папке нет.`,
+    say(
+      `[Проверка файлов: после этой команды пропало содержимое файлов: ${lost.length}. Копий в папке нет.`,
+      `[File check: after this command the contents of files were lost: ${lost.length}. There are no copies in the folder.`,
+    ),
     ...lines,
-    "Если пользователь об этом просил — продолжай. Если нет — команда сработала не так, как ты ожидал: не строй " +
-      "догадок о потерянном, проверь папку и в ответе прямо скажи, какие файлы пропали. " +
-      "Вернуть их может пользователь кнопкой «Откатить».]",
+    say(
+      "Если пользователь об этом просил — продолжай. Если нет — команда сработала не так, как ты ожидал: не строй " +
+        "догадок о потерянном, проверь папку и в ответе прямо скажи, какие файлы пропали. " +
+        "Вернуть их может пользователь кнопкой «Откатить».]",
+      "If the user asked for this, continue. If not, the command did not do what you expected: do not guess what was lost, check the folder and say plainly in your reply which files are gone. The user can bring them back with the “Revert” button.]",
+    ),
   ].join("\n");
 }
 

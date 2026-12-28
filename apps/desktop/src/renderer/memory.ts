@@ -91,7 +91,7 @@ export function logRow(e: MemoryLogEntry): LogRow {
 
 const cites = (why: string | undefined, quote: string): boolean => {
   // не надпись: причину пишет ядро
-  const cited = /^изменилось: «(.+?)…?»$/.exec(why ?? "")?.[1];
+  const cited = /^(?:изменилось: «|changed: “)(.+?)…?[»”]$/.exec(why ?? "")?.[1];
   return cited !== undefined && quote.includes(cited);
 };
 

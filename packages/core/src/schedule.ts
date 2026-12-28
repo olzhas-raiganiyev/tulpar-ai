@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import type { Schedule, ScheduleHold, ScheduleNotice, ScheduleRun, ScheduleTask } from "@harness/protocol";
+import { say } from "@harness/protocol";
 import type { Journal } from "./journal.js";
 import type { Models } from "./models.js";
 import type { Runner } from "./runner.js";
@@ -114,7 +115,8 @@ export class Scheduler {
 
   /** Папку проверяем сразу: об опечатке лучше узнать сейчас, а не в девять утра. */
   save(task: ScheduleTask, id?: string): Schedule {
-    if (!isFolder(task.cwd)) throw new Error(`Папка не найдена: ${task.cwd}`);
+    if (!isFolder(task.cwd))
+      throw new Error(say(`Папка не найдена: ${task.cwd}`, `Folder not found: ${task.cwd}`));
     return this.edited(this.o.store.saveSchedule(task, id));
   }
 
@@ -135,7 +137,7 @@ export class Scheduler {
   /** «Запустить сейчас». Другие чаты не мешают: человек видит, что они заняты, и решил сам. */
   async run(id: string): Promise<{ threadId: string; turnId: string }> {
     const s = this.o.store.getSchedule(id);
-    if (!s) throw new Error("Такой задачи уже нет");
+    if (!s) throw new Error(say("Такой задачи уже нет", "This task no longer exists"));
     const hold = this.ownHold(s) ?? (await this.modelHold());
     if (hold) throw new Error(hold.text);
     return this.begin(s);
@@ -253,28 +255,49 @@ export class Scheduler {
   private ownHold(s: ScheduleRecord): ScheduleHold | undefined {
     const runs = this.runs(s).map((r) => r.status);
     if (runs.includes("waiting"))
-      return { reason: "previous", text: "Прошлый запуск ещё не закончен: он ждёт тебя." };
-    if (runs.includes("running")) return { reason: "busy", text: "Прошлый запуск ещё идёт." };
-    if (!isFolder(s.cwd)) return { reason: "folder", text: `Папка не найдена: ${s.cwd}` };
+      return {
+        reason: "previous",
+        text: say(
+          "Прошлый запуск ещё не закончен: он ждёт тебя.",
+          "The previous run is not finished yet: it is waiting for you.",
+        ),
+      };
+    if (runs.includes("running"))
+      return { reason: "busy", text: say("Прошлый запуск ещё идёт.", "The previous run is still going.") };
+    if (!isFolder(s.cwd))
+      return { reason: "folder", text: say(`Папка не найдена: ${s.cwd}`, `Folder not found: ${s.cwd}`) };
     return undefined;
   }
 
   private busyHold(): ScheduleHold | undefined {
     const busy = this.o.store.busyThreads().some((id) => !this.o.waiting(id));
     return busy
-      ? { reason: "busy", text: "Агент занят в другом чате. Начну, когда он закончит." }
+      ? {
+          reason: "busy",
+          text: say(
+            "Агент занят в другом чате. Начну, когда он закончит.",
+            "The agent is busy in another chat. I will start when it finishes.",
+          ),
+        }
       : undefined;
   }
 
   private appHold(s: ScheduleRecord): ScheduleHold | undefined {
     if (!s.web || this.o.appOpen()) return undefined;
-    return { reason: "app", text: "Приложение закрыто, а сайты открывает оно. Начну, когда его откроют." };
+    return {
+      reason: "app",
+      text: say(
+        "Приложение закрыто, а сайты открывает оно. Начну, когда его откроют.",
+        "The app is closed, and it is the app that opens websites. I will start when it is opened.",
+      ),
+    };
   }
 
   private async modelHold(): Promise<ScheduleHold | undefined> {
     const { models } = this.o;
     if (!models) return undefined;
-    if (models.switching) return { reason: "model", text: "Модель ещё загружается." };
+    if (models.switching)
+      return { reason: "model", text: say("Модель ещё загружается.", "The model is still loading.") };
     try {
       await models.resolve();
       return undefined;
@@ -311,10 +334,13 @@ export class Scheduler {
         text:
           e.status === "failed"
             ? // вид ошибки (`network: …`) нужен журналу, а не человеку
-              (e.error?.replace(/^[a-z_]+: /, "") ?? "Не получилось")
+              (e.error?.replace(/^[a-z_]+: /, "") ?? say("Не получилось", "It did not work out"))
             : limit
-              ? "Закончились шаги, задача может быть не закончена."
-              : (answer?.type === "agentMessage" && plainStart(answer.text)) || "Готово",
+              ? say(
+                  "Закончились шаги, задача может быть не закончена.",
+                  "The steps ran out, the task may be unfinished.",
+                )
+              : (answer?.type === "agentMessage" && plainStart(answer.text)) || say("Готово", "Done"),
         threadId,
       });
     }

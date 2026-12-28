@@ -10,6 +10,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # ключ -I убирает папку скрипта из путей
+from say import say  # noqa: E402
+
 RATE = 16_000
 FRAME = RATE // 50  # 20 мс
 MAX_HOURS = 4
@@ -43,8 +46,8 @@ def decode(path, ffmpeg):
     )
     if not os.path.exists(raw) or os.path.getsize(raw) < 2 * FRAME:
         if "matches no streams" in r.stderr:
-            raise Mute("В файле нет звуковой дорожки.")
-        raise Refused("Файл повреждён или это не звукозапись.")
+            raise Mute(say("В файле нет звуковой дорожки.", "The file has no audio track."))
+        raise Refused(say("Файл повреждён или это не звукозапись.", "The file is damaged or is not an audio recording."))
     return raw
 
 
@@ -136,9 +139,9 @@ def transcribe(path, ffmpeg, model):
     pcm = np.memmap(decode(path, ffmpeg), dtype=np.int16, mode="r")
     total = len(pcm) / RATE
     if total > MAX_HOURS * 3600:
-        raise Refused(f"Запись длиннее {MAX_HOURS} часов. Раздели её на части через ffmpeg.")
+        raise Refused(say(f"Запись длиннее {MAX_HOURS} часов. Раздели её на части через ffmpeg.", f"The recording is longer than {MAX_HOURS} hours. Split it into parts with ffmpeg."))
     language, out = None, []
-    print(f"Длительность {clock(total)}, распознаю…", flush=True)
+    print(say(f"Длительность {clock(total)}, распознаю…", f"Length {clock(total)}, transcribing…"), flush=True)
     for block in blocks(pcm, speech(pcm)):
         sound = np.concatenate([pcm[a:b] for a, b in block])
         r = mlx_whisper.transcribe(
@@ -156,7 +159,7 @@ def transcribe(path, ffmpeg, model):
                     break
                 at -= b - a
             out.append([round((min(a + at, b)) / RATE, 2), text])
-        print(f"Распознано {clock(block[-1][1] / RATE)} из {clock(total)}", flush=True)
+        print(say(f"Распознано {clock(block[-1][1] / RATE)} из {clock(total)}", f"Transcribed {clock(block[-1][1] / RATE)} of {clock(total)}"), flush=True)
     return {"duration": round(total, 2), "language": language, "segments": out}
 
 

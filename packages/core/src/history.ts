@@ -1,29 +1,42 @@
 import type { ChatMessage, ContentPart, ToolCall } from "@harness/model";
 import type { Item } from "@harness/protocol";
+import { both, inLang, say } from "@harness/protocol";
 import { isStoredAttachment } from "./attachments.js";
 import type { HistoryEntry } from "./store/store.js";
 
-export const COMPACTION_PREFIX = "[Резюме предыдущей части разговора]";
-const NO_RESULT = "(нет результата)";
+export const COMPACTION_PREFIX = both(
+  "[Резюме предыдущей части разговора]",
+  "[Summary of the earlier part of the conversation]",
+);
+const NO_RESULT = both("(нет результата)", "(no result)");
 /** Фаза 1 компакции: результаты длиннее этого (символов) до границы хвоста заменяются заглушкой. */
 export const PRUNE_MIN_CHARS = 200;
 export const prunedNote = (n: number) =>
-  `[сжато: результат ${n} символов убран из контекста; если он снова нужен — повтори вызов]`;
+  say(
+    `[сжато: результат ${n} символов убран из контекста; если он снова нужен — повтори вызов]`,
+    `[compressed: a result of ${n} characters was removed from the context; if you need it again, repeat the call]`,
+  );
 /** Сколько символов длинного аргумента остаётся при сокращении (BUG-017). */
 export const ARG_HEAD_CHARS = 120;
-export const shortenedNote = (n: number) => `… [сокращено из ${n} симв.]`;
+export const shortenedNote = (n: number) =>
+  say(`… [сокращено из ${n} симв.]`, `… [shortened from ${n} chars]`);
 /**
  * Заглушки фазы 1 в аргументах вызова. Модель иногда копирует их из истории в новые вызовы
  * (BUG-017): такой вызов не исполняется.
  */
-export const PLACEHOLDER_IN_ARGS = /\[сокращено из \d+ симв\.\]|\[сжато: \d+ символ/;
+export const PLACEHOLDER_IN_ARGS =
+  /\[сокращено из \d+ симв\.\]|\[сжато: \d+ символ|\[shortened from \d+ chars\]|\[compressed: \d+ char/;
 
-export const IMAGE_PRUNED_NOTE =
-  "[сжато: картинка убрана из контекста; если она снова нужна — повтори вызов]";
+export const IMAGE_PRUNED_NOTE = both(
+  "[сжато: картинка убрана из контекста; если она снова нужна — повтори вызов]",
+  "[compressed: the image was removed from the context; if you need it again, repeat the call]",
+);
 
 /** Копию вложения агент менять не может: без подсказки малая модель тратит шаги на отказы. */
-export const ATTACHMENT_NOTE =
-  "[Файлы из attachments — только для чтения. Открой их через read_file; чтобы изменить — сначала скопируй в рабочую папку: cp в bash]";
+export const ATTACHMENT_NOTE = both(
+  "[Файлы из attachments — только для чтения. Открой их через read_file; чтобы изменить — сначала скопируй в рабочую папку: cp в bash]",
+  "[Files from attachments are read-only. Open them with read_file; to change one, first copy it to the working folder: cp in bash]",
+);
 
 type CompactionEntry = Extract<Item, { type: "compaction" }>;
 
@@ -55,7 +68,7 @@ export function buildMessages(system: string, entries: HistoryEntry[]): ChatMess
 
   const { start, summary, isPruned, isArgsPruned } = compactionView(entries);
   const index = new Map(entries.map((e, i) => [e.item.id, i]));
-  if (summary) messages.push({ role: "user", content: `${COMPACTION_PREFIX}\n${summary.summary}` });
+  if (summary) messages.push({ role: "user", content: `${inLang(COMPACTION_PREFIX)}\n${summary.summary}` });
   // последняя смена режима, ушедшая в резюме, повторяется после него: режим действует до сих пор
   let modeBefore: Extract<Item, { type: "modeSwitch" }> | undefined;
   for (const { item } of entries.slice(0, start)) {
@@ -150,10 +163,10 @@ export function buildMessages(system: string, entries: HistoryEntry[]): ChatMess
 
 /** Результат вызова для модели; свёрнутый — без картинок и длинного текста. */
 function resultContent(c: Extract<Item, { type: "toolCall" }>, isPruned: boolean): string | ContentPart[] {
-  const content = c.content ?? NO_RESULT;
+  const content = c.content ?? inLang(NO_RESULT);
   if (isPruned) {
     const text = content.length > PRUNE_MIN_CHARS ? prunedNote(content.length) : content;
-    return c.images?.length ? `${text}\n${IMAGE_PRUNED_NOTE}` : text;
+    return c.images?.length ? `${text}\n${inLang(IMAGE_PRUNED_NOTE)}` : text;
   }
   if (!c.images?.length) return content;
   return [
@@ -223,14 +236,23 @@ export function replayArguments(raw: string): string {
 
 /** Что модель видит об откате в review (P2-06): иначе она считает свои правки на месте. */
 export function revertNote(item: Extract<Item, { type: "revert" }>): string {
-  const what = item.scope === "turn" ? "все изменения одного из прошлых ходов" : "изменения в файлах";
-  return `[Служебно: пользователь откатил ${what}: ${item.paths.join(", ")}. Эти файлы теперь в состоянии до того хода — перечитай их, прежде чем менять.]`;
+  const what =
+    item.scope === "turn"
+      ? say("все изменения одного из прошлых ходов", "all the changes of one of the earlier turns")
+      : say("изменения в файлах", "changes in files");
+  return say(
+    `[Служебно: пользователь откатил ${what}: ${item.paths.join(", ")}. Эти файлы теперь в состоянии до того хода — перечитай их, прежде чем менять.]`,
+    `[System note: the user reverted ${what}: ${item.paths.join(", ")}. These files are now as they were before that turn; read them again before changing them.]`,
+  );
 }
 
 function userText(item: Extract<Item, { type: "userMessage" }>): string {
   if (!item.attachments?.length) return item.text;
-  const copies = item.attachments.some(isStoredAttachment) ? `\n${ATTACHMENT_NOTE}` : "";
-  return `${item.text}\n\nВложения:\n${item.attachments.join("\n")}${copies}`;
+  const copies = item.attachments.some(isStoredAttachment) ? `\n${inLang(ATTACHMENT_NOTE)}` : "";
+  return say(
+    `${item.text}\n\nВложения:\n${item.attachments.join("\n")}${copies}`,
+    `${item.text}\n\nAttachments:\n${item.attachments.join("\n")}${copies}`,
+  );
 }
 
 /**

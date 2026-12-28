@@ -29,9 +29,10 @@ export function chooseLang(l: Lang): void {
   applyLang(l);
 }
 
+export function onLang(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
 /** Для корня окна: язык сменился — всё, что на экране, рисуется заново, а открытая страница остаётся. */
-export const useLang = (): Lang =>
-  useSyncExternalStore((cb) => {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
-  }, lang);
+export const useLang = (): Lang => useSyncExternalStore(onLang, lang);

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { say } from "@harness/protocol";
 
 type Fields = Record<string, unknown>;
 
@@ -22,7 +23,12 @@ export function updateConfig(path: string, next: (cfg: Fields) => Fields): void 
   try {
     cfg = fields(JSON.parse((existsSync(path) && readFileSync(path, "utf8").trim()) || "{}"));
   } catch {
-    throw new Error(`Файл ${path} повреждён: исправь его, потом повтори`);
+    throw new Error(
+      say(
+        `Файл ${path} повреждён: исправь его, потом повтори`,
+        `The file ${path} is damaged: fix it, then try again`,
+      ),
+    );
   }
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;

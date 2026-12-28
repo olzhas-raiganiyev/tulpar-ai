@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { say } from "@harness/protocol";
 
 /**
  * Схема state.db. Версия хранится в PRAGMA user_version; миграции только добавляются.
@@ -10,6 +11,7 @@ function addColumn(db: DatabaseSync, table: string, name: string, type: string):
   if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
 }
 
+// не надпись: внутри SQL пояснения
 const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   `
   CREATE TABLE threads (
@@ -226,7 +228,12 @@ export function migrate(db: DatabaseSync): void {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
   const from = row.user_version;
   if (from > SCHEMA_VERSION) {
-    throw new Error(`state.db новее кода: схема ${from}, код знает до ${SCHEMA_VERSION}`);
+    throw new Error(
+      say(
+        `state.db новее кода: схема ${from}, код знает до ${SCHEMA_VERSION}`,
+        `state.db is newer than the code: schema ${from}, the code knows up to ${SCHEMA_VERSION}`,
+      ),
+    );
   }
   for (let v = from; v < SCHEMA_VERSION; v++) {
     db.exec("BEGIN IMMEDIATE");

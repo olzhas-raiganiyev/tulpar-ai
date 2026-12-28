@@ -4,10 +4,13 @@ import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlit
 import {
   type AgentMode,
   type ApprovalDecision,
+  both,
   DurableEvent,
   type Item,
+  inLang,
   type ReasoningEffort,
   type ScheduleTask,
+  say,
   type Thread,
   type TokenUsage,
   type Turn,
@@ -58,10 +61,18 @@ export interface RecoveryReport {
 }
 
 /** Текст, который увидит модель вместо результата вызова, оборванного падением процесса. */
-export const RECOVERY_RUNNING =
-  "Процесс харнесса упал во время выполнения этого вызова. Вызов НЕ повторялся, побочные эффекты могли частично произойти. Проверь состояние, прежде чем повторять.";
-export const RECOVERY_PENDING = "Процесс харнесса упал до выполнения этого вызова. Вызов не выполнялся.";
-export const RECOVERY_TURN_ERROR = "Харнесс был перезапущен посреди хода";
+export const RECOVERY_RUNNING = both(
+  "Процесс харнесса упал во время выполнения этого вызова. Вызов НЕ повторялся, побочные эффекты могли частично произойти. Проверь состояние, прежде чем повторять.",
+  "The harness process crashed while this call was running. The call was NOT repeated, side effects may have partly happened. Check the state before repeating it.",
+);
+export const RECOVERY_PENDING = both(
+  "Процесс харнесса упал до выполнения этого вызова. Вызов не выполнялся.",
+  "The harness process crashed before this call was run. The call was not run.",
+);
+export const RECOVERY_TURN_ERROR = both(
+  "Харнесс был перезапущен посреди хода",
+  "The harness was restarted in the middle of the turn",
+);
 
 /** Запись журнала памяти (P3-03): что было, что стало и откуда. */
 export interface MemoryChange {
@@ -223,7 +234,7 @@ export class SessionStore {
     const at = this.iso();
     const thread: Thread = {
       id: newId("thr"),
-      title: p.title ?? "Новый тред",
+      title: p.title ?? say("Новый тред", "New chat"),
       cwd: p.cwd,
       model: p.model,
       createdAt: at,
@@ -278,7 +289,7 @@ export class SessionStore {
   /** Новая задача или правка прежней. Поменялись дни или время — пропущенное по старым не догоняем. */
   saveSchedule(p: ScheduleTask, id?: string): ScheduleRecord {
     const was = id === undefined ? undefined : this.getSchedule(id);
-    if (id !== undefined && !was) throw new Error("Такой задачи уже нет");
+    if (id !== undefined && !was) throw new Error(say("Такой задачи уже нет", "This task no longer exists"));
     const at = this.iso();
     const days = JSON.stringify([...new Set(p.days)].sort((a, b) => a - b));
     const same = was && was.time === p.time && JSON.stringify(was.days) === days;
@@ -306,7 +317,7 @@ export class SessionStore {
   setScheduleEnabled(id: string, on: boolean): ScheduleRecord {
     this.run("UPDATE schedules SET enabled = ?, since = ? WHERE id = ?", on ? 1 : 0, this.iso(), id);
     const s = this.getSchedule(id);
-    if (!s) throw new Error("Такой задачи уже нет");
+    if (!s) throw new Error(say("Такой задачи уже нет", "This task no longer exists"));
     return s;
   }
 
@@ -439,7 +450,7 @@ export class SessionStore {
         item.type === "toolCall" && item.tool === "skill_view" && item.status === "completed"
           ? /"name"\s*:\s*"([^"]+)"/.exec(item.arguments)?.[1]
           : item.type === "nudge" && item.kind === "skillHint"
-            ? /из навыка ([a-z0-9-]+)/.exec(item.text)?.[1]
+            ? /(?:из навыка|from the skill) ([a-z0-9-]+)/.exec(item.text)?.[1]
             : undefined;
       if (name && item.createdAt > (out.get(name) ?? "")) out.set(name, item.createdAt);
     }
@@ -557,7 +568,7 @@ export class SessionStore {
     const row = this.stmt("SELECT last_seq FROM threads WHERE id = ?").get(threadId) as
       | { last_seq: number }
       | undefined;
-    if (!row) throw new Error(`Тред ${threadId} не найден`);
+    if (!row) throw new Error(say(`Тред ${threadId} не найден`, `Chat ${threadId} not found`));
     return row.last_seq;
   }
 
@@ -577,7 +588,7 @@ export class SessionStore {
    */
   enqueue(threadId: string, p: { text: string; mode: TurnMode; attachments?: string[] }): EnqueueResult {
     const thread = this.requireThread(threadId);
-    if (thread.archived) throw new Error(`Тред ${threadId} в архиве`);
+    if (thread.archived) throw new Error(say(`Тред ${threadId} в архиве`, `Chat ${threadId} is archived`));
     return this.tx(() => {
       const at = this.iso();
       const running = p.mode === "steer" ? this.activeTurn(threadId) : undefined;
@@ -643,7 +654,8 @@ export class SessionStore {
 
   startTurn(turnId: string): void {
     const turn = this.requireTurn(turnId);
-    if (turn.status !== "queued") throw new Error(`Ход ${turnId} уже ${turn.status}`);
+    if (turn.status !== "queued")
+      throw new Error(say(`Ход ${turnId} уже ${turn.status}`, `Turn ${turnId} is already ${turn.status}`));
     this.tx(() => {
       this.run("UPDATE turns SET status = 'running', started_at = ? WHERE id = ?", this.iso(), turnId);
       this.append(turn.threadId, { type: "turn/started", turnId });
@@ -772,7 +784,8 @@ export class SessionStore {
         JSON.stringify(item),
         item.id,
       );
-      if (changed === 0) throw new Error(`Элемент ${item.id} не был начат`);
+      if (changed === 0)
+        throw new Error(say(`Элемент ${item.id} не был начат`, `Item ${item.id} was not started`));
       this.append(item.threadId, { type: "item/completed", item });
     });
   }
@@ -787,11 +800,15 @@ export class SessionStore {
       JSON.stringify(item),
       item.id,
     );
-    if (changed === 0) throw new Error(`Элемент ${item.id} не найден или уже завершён`);
+    if (changed === 0)
+      throw new Error(
+        say(`Элемент ${item.id} не найден или уже завершён`, `Item ${item.id} not found or already finished`),
+      );
   }
 
   resolveApproval(item: Item, decision: ApprovalDecision): Item {
-    if (item.type !== "approvalRequest") throw new Error(`${item.id} — не запрос одобрения`);
+    if (item.type !== "approvalRequest")
+      throw new Error(say(`${item.id} — не запрос одобрения`, `${item.id} is not an approval request`));
     const resolved: Item = { ...item, decision };
     this.tx(() => {
       this.append(item.threadId, { type: "approval/resolved", requestId: item.requestId, decision });
@@ -962,11 +979,23 @@ export class SessionStore {
       itemId,
       threadId,
     ) as { ord: number; data: string } | undefined;
-    if (!row) throw new Error(`Элемент ${itemId} не найден в треде ${threadId}`);
+    if (!row)
+      throw new Error(
+        say(
+          `Элемент ${itemId} не найден в треде ${threadId}`,
+          `Item ${itemId} not found in chat ${threadId}`,
+        ),
+      );
     const busy = this.stmt(
       "SELECT 1 FROM turns WHERE thread_id = ? AND status IN ('running', 'queued') LIMIT 1",
     ).get(threadId);
-    if (busy) throw new Error("Откат невозможен, пока идёт ход или есть ходы в очереди: прерви их");
+    if (busy)
+      throw new Error(
+        say(
+          "Откат невозможен, пока идёт ход или есть ходы в очереди: прерви их",
+          "Cannot rewind while a turn is running or queued: interrupt it",
+        ),
+      );
     const item = JSON.parse(row.data) as Item;
     return this.tx(() => {
       const turnIds = (
@@ -999,7 +1028,13 @@ export class SessionStore {
     let entries = this.history(threadId);
     if (fromItemId !== undefined) {
       const i = entries.findIndex((e) => e.item.id === fromItemId);
-      if (i < 0) throw new Error(`Элемент ${fromItemId} не найден в треде ${threadId}`);
+      if (i < 0)
+        throw new Error(
+          say(
+            `Элемент ${fromItemId} не найден в треде ${threadId}`,
+            `Item ${fromItemId} not found in chat ${threadId}`,
+          ),
+        );
       entries = entries.slice(0, i);
     }
     const turns = new Map(this.listTurns(threadId).map((t) => [t.id, t]));
@@ -1019,7 +1054,7 @@ export class SessionStore {
     const at = this.iso();
     const thread: Thread = {
       id: newId("thr"),
-      title: `${src.title} · ветка`,
+      title: say(`${src.title} · ветка`, `${src.title} · branch`),
       cwd: src.cwd,
       model: src.model,
       createdAt: at,
@@ -1125,7 +1160,7 @@ export class SessionStore {
             this.completeItem({
               ...item,
               status: "failed",
-              content: item.status === "running" ? RECOVERY_RUNNING : RECOVERY_PENDING,
+              content: item.status === "running" ? inLang(RECOVERY_RUNNING) : inLang(RECOVERY_PENDING),
             });
           } else if (item.type === "approvalRequest") {
             this.resolveApproval(item, "cancel");
@@ -1133,7 +1168,7 @@ export class SessionStore {
             this.completeItem(item);
           }
         }
-        this.closeTurn(turn, "failed", RECOVERY_TURN_ERROR);
+        this.closeTurn(turn, "failed", inLang(RECOVERY_TURN_ERROR));
       });
       report.turns++;
     }
@@ -1200,7 +1235,7 @@ export class SessionStore {
 
   /** Добавляет событие в журнал. Только внутри tx(). */
   private append(threadId: string, body: EventBody, at = this.iso()): DurableEvent {
-    if (this.depth === 0) throw new Error("append вне транзакции");
+    if (this.depth === 0) throw new Error(say("append вне транзакции", "append outside a transaction"));
     const seq = this.lastSeq(threadId) + 1;
     const event = DurableEvent.parse({ ...body, seq, threadId, at });
     this.run("UPDATE threads SET last_seq = ?, updated_at = ? WHERE id = ?", seq, at, threadId);
@@ -1255,13 +1290,13 @@ export class SessionStore {
 
   private requireThread(threadId: string): Thread {
     const t = this.getThread(threadId);
-    if (!t) throw new Error(`Тред ${threadId} не найден`);
+    if (!t) throw new Error(say(`Тред ${threadId} не найден`, `Chat ${threadId} not found`));
     return t;
   }
 
   private requireTurn(turnId: string): Turn {
     const t = this.getTurn(turnId);
-    if (!t) throw new Error(`Ход ${turnId} не найден`);
+    if (!t) throw new Error(say(`Ход ${turnId} не найден`, `Turn ${turnId} not found`));
     return t;
   }
 

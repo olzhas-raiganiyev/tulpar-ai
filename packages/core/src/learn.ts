@@ -2,10 +2,14 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type ChatMessage, type ModelClient, ModelError, type ReasoningEffort } from "@harness/model";
 import {
+  both,
   fitEffort,
   type Item,
+  inLang,
   LEARN_TOOL,
   type LearnState,
+  locale,
+  say,
   type Thread,
   TIDY_TOOL,
   type TidySummary,
@@ -80,7 +84,7 @@ const THINKING: Partial<Record<ReasoningEffort, number>> = { minimal: 2_048, low
 const BATCH_CHARS = 12_000;
 const MAX_FACT = 240;
 const MAX_DESCRIPTION = 300;
-const NOT_SAID = "человек этого не говорил";
+const NOT_SAID = both("человек этого не говорил", "the person did not say this");
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 interface Said {
@@ -91,7 +95,10 @@ interface Said {
 }
 
 interface Fact {
+  /** Сообщение, из которого запись, — по словам. */
   from: Said[];
+  /** Оно же и то, которое назвала модель: слиянию нужны оба, иначе новое значение теряется. */
+  heard: Said[];
   target: MemoryTarget;
   text: string;
   old?: { text: string; target: MemoryTarget };
@@ -106,7 +113,8 @@ export interface LearnReport {
   replaced: string[];
 }
 
-const SYSTEM = `Ты разбираешь законченный чат пользователя с агентом и решаешь, что из него пригодится агенту в следующих чатах. Перед тобой только слова пользователя: ответов агента здесь нет.
+const SYSTEM = both(
+  `Ты разбираешь законченный чат пользователя с агентом и решаешь, что из него пригодится агенту в следующих чатах. Перед тобой только слова пользователя: ответов агента здесь нет.
 
 Ответь одним JSON без пояснений. В messages — каждое сообщение по порядку, даже если записывать из него нечего:
 {"messages": [{"n": 1, "facts": [{"about": "once", "text": "Сделать отчёт за май в report.md"}]}, {"n": 2, "facts": [{"about": "user", "text": "Письма не длиннее пяти предложений"}]}, {"n": 3, "facts": [{"about": "memory", "text": "Сервер app слушает порт 81", "replaces": "M2"}, {"about": "memory", "text": "Резервную копию app делает Марат"}, {"about": "once", "text": "Сегодня app не запускается"}]}], "skill": null}
@@ -130,15 +138,52 @@ facts — то, что останется верным и в других чат
 - то, что пользователь просит найти, спрашивает или предполагает;
 - язык и стиль ответов, если он о них не говорил.
 
-skill — порядок действий для работы, которая повторится: закрыть месяц, выпустить версию, собрать отчёт. Нужен, только если пользователь сам описал не меньше трёх шагов такой работы или если ниже сказано, что агент нашёл рабочие команды. Поля: from — номер сообщения, где работа описана; name — два-три слова латиницей через дефис; description — для каких просьб открывать, словами пользователя и без конкретных дат. Шаги не пиши: их возьмут из его сообщения. Пример: {"from": 1, "name": "close-month", "description": "Закрыть месяц: итоги, архив и журнал"}. Иначе null.`;
+skill — порядок действий для работы, которая повторится: закрыть месяц, выпустить версию, собрать отчёт. Нужен, только если пользователь сам описал не меньше трёх шагов такой работы или если ниже сказано, что агент нашёл рабочие команды. Поля: from — номер сообщения, где работа описана; name — два-три слова латиницей через дефис; description — для каких просьб открывать, словами пользователя и без конкретных дат. Шаги не пиши: их возьмут из его сообщения. Пример: {"from": 1, "name": "close-month", "description": "Закрыть месяц: итоги, архив и журнал"}. Иначе null.`,
+  `You go through a finished chat between a user and an agent and decide what from it will be useful to the agent in later chats. You see only the user's words: the agent's replies are not here.
 
-const SAME = `В памяти агента есть запись, а пользователь сказал новое. Реши, об одном ли они. Одно и то же — когда у человека, места или предмета из записи поменялась должность, адрес, цена, срок, имя или порядок. Если новое меняет то, что в записи, ответь одной строкой — записью с новым значением, без прежнего. Если это разные сведения и верны оба, ответь одним словом: разное.`;
+Answer with a single JSON without explanations. In messages, list every message in order, even if there is nothing to record from it:
+{"messages": [{"n": 1, "facts": [{"about": "once", "text": "Make the May report in report.md"}]}, {"n": 2, "facts": [{"about": "user", "text": "Letters no longer than five sentences"}]}, {"n": 3, "facts": [{"about": "memory", "text": "The app server listens on port 81", "replaces": "M2"}, {"about": "memory", "text": "Marat makes the app backup"}, {"about": "once", "text": "Today app does not start"}]}], "skill": null}
 
-const REWRITE = `Эти записи не приняты:
+facts are what will stay true in other chats too (once will not be recorded, but mark it):
+- who the user is, their family, the people and companies they work with, suppliers, addresses, working order and schedule;
+- their rules and preferences, even said in passing: “I always…”, “everyone here…”, “I need it everywhere…”;
+- how things are set up and named in their projects, which commands do what;
+- corrections of the agent's mistakes: where the right data is, in which units, which address, port or command is correct.
+A fact is often hidden inside a request: “write that Les delivers the grain” is a fact about a supplier.
+Fields: about is user (the user themselves and their preferences), memory (business, projects, addresses, settings) or once (true only now: the task itself, a file or a number from it, a line in one document, a breakdown, an event of these days); replaces is the number of the earlier entry if the new one replaces it: before writing a fact, look through “Already recorded” for an entry about the same person, place, amount or company, and if the fact changes it, give its number.
+
+How to write:
+- In the user's own words and in the user's language, never translated: if they write in Russian, the entry is in Russian. One short phrase that is clear without the chat: name the project, company or thing. Numbers, addresses, names and commands exactly as the user has them.
+- Do not add anything: what the user did not say must not be in the entry.
+- One entry, one fact: an address, opening hours and a name are three entries.
+- Do not repeat what is already recorded. If the user gave a new value, write an entry with the new value and set replaces: every fact that changes something recorded has it, and several facts can replace the same entry. Do not mention the old value.
+
+Do not record:
+- passwords, keys and codes;
+- what the user asks to find, asks about or assumes;
+- the language and style of replies, unless they spoke about it.
+
+skill is a procedure for work that will repeat: close the month, release a version, build a report. Count the steps the user named: with three or more steps of such work skill is required, even if they speak only of the current month, version or week. It is also required if it says below that the agent found working commands. Fields: from is the number of the message where the work is described; name is two or three words in Latin letters joined with hyphens; description says for which requests to open it, in the user's words and language and without specific dates. Do not write the steps: they will be taken from the user's message. Example: {"from": 1, "name": "close-month", "description": "Close the month: totals, archive and journal"}. Otherwise null.`,
+);
+
+const SAME = both(
+  `В памяти агента есть запись, а пользователь сказал новое. Реши, об одном ли они. Одно и то же — когда у человека, места или предмета из записи поменялась должность, адрес, цена, срок, имя или порядок. Если новое меняет то, что в записи, ответь одной строкой — записью с новым значением, без прежнего. Если это разные сведения и верны оба, ответь одним словом: разное.`,
+  "The agent's memory has an entry, and the user said something new. Decide whether both are about the same thing. They are when a person, place or thing from the entry now has a different position, address, price, deadline, name or order, even if the entry also says other things. If the new information changes any part of the entry, answer with one line: the whole entry with the new value in place of the old one, in the language of the entry. If they are different facts and both stay true, answer with one word: different.",
+);
+
+const REWRITE = both(
+  `Эти записи не приняты:
 {list}
-Напиши их ещё раз словами самого пользователя, какими он это сказал. Не получается — пропусти. Ответь таким же JSON, только с этими записями.`;
+Напиши их ещё раз словами самого пользователя, какими он это сказал. Не получается — пропусти. Ответь таким же JSON, только с этими записями.`,
+  `These entries were not accepted:
+{list}
+Write them again in the user's own words, exactly as they said it and in their language. If that does not work, skip it. Answer with the same JSON, with these entries only.`,
+);
 
-const MERGE = `Ты правишь одну запись в памяти агента. Пользователь сказал новое: измени в записи только то, что изменилось с его слов, остальное сохрани слово в слово. Прежние значения не упоминай, от себя ничего не добавляй. Ответь одной строкой — новым текстом записи, без кавычек и пояснений.`;
+const MERGE = both(
+  `Ты правишь одну запись в памяти агента. Пользователь сказал новое: измени в записи только то, что изменилось с его слов, остальное сохрани слово в слово. Прежние значения не упоминай, от себя ничего не добавляй. Ответь одной строкой — новым текстом записи, без кавычек и пояснений.`,
+  "You are editing one entry in the agent's memory. The user said something new: change in the entry only what has changed according to their words, keep the rest word for word and in the same language. Do not mention the old values, do not add anything of your own. Answer with one line: the new text of the entry, without quotes or explanations.",
+);
 
 export interface LearnerOptions extends LearnOptions {
   store: SessionStore;
@@ -330,13 +375,18 @@ export class Learner {
         tool: TIDY_TOOL,
         ok: true,
         ms: Math.round(performance.now() - started),
-        text: `убрано ${summary.removed}, исправлено ${summary.changed}, в архив ${summary.archived}, старых файлов ${summary.files}`,
+        text: say(
+          `убрано ${summary.removed}, исправлено ${summary.changed}, в архив ${summary.archived}, старых файлов ${summary.files}`,
+          `removed ${summary.removed}, corrected ${summary.changed}, archived ${summary.archived}, old files ${summary.files}`,
+        ),
       },
       {
         output: [
-          ...report.removed.map((r) => `убрано (${r.why}): ${r.text}`),
-          ...report.changed.map((r) => `исправлено (${r.why}): ${r.was} → ${r.text}`),
-          ...report.archived.map((name) => `навык в архив: ${name}`),
+          ...report.removed.map((r) => say(`убрано (${r.why}): ${r.text}`, `removed (${r.why}): ${r.text}`)),
+          ...report.changed.map((r) =>
+            say(`исправлено (${r.why}): ${r.was} → ${r.text}`, `corrected (${r.why}): ${r.was} → ${r.text}`),
+          ),
+          ...report.archived.map((name) => say(`навык в архив: ${name}`, `skill archived: ${name}`)),
         ].join("\n"),
       },
     );
@@ -393,12 +443,17 @@ export class Learner {
         ok: true,
         threadId,
         ms: Math.round(performance.now() - started),
-        text: `записано ${report.saved.length}, отклонено ${report.refused.length}`,
+        text: say(
+          `записано ${report.saved.length}, отклонено ${report.refused.length}`,
+          `recorded ${report.saved.length}, rejected ${report.refused.length}`,
+        ),
       },
       {
         output: [
-          ...report.saved.map((s) => `записано: ${s.text}`),
-          ...report.refused.map((r) => `отклонено (${r.why}): ${r.text}`),
+          ...report.saved.map((s) => say(`записано: ${s.text}`, `recorded: ${s.text}`)),
+          ...report.refused.map((r) =>
+            say(`отклонено (${r.why}): ${r.text}`, `rejected (${r.why}): ${r.text}`),
+          ),
         ].join("\n"),
       },
     );
@@ -407,7 +462,8 @@ export class Learner {
 
   private async ready(models: LearnerOptions["models"]): Promise<{ key: string; effort?: ReasoningEffort }> {
     if (!models) return { key: this.o.model(), ...(this.o.effort ? { effort: this.o.effort } : {}) };
-    if (models.switching) throw new ModelNotLoadedError("Модель ещё загружается");
+    if (models.switching)
+      throw new ModelNotLoadedError(say("Модель ещё загружается", "The model is still loading"));
     const now: ActiveModel = await models.resolve();
     return { key: now.key, ...(this.o.effort ? { effort: fitEffort(this.o.effort, now.efforts) } : {}) };
   }
@@ -430,30 +486,58 @@ export class Learner {
     const rejected = memory.rejected();
     const own = (skills?.all(skills.dir) ?? []).filter((s) => s.source === "user");
     const project = basename(thread.cwd);
-    const day = (s: Said) => new Date(s.item.createdAt).toLocaleDateString("ru-RU");
+    const day = (s: Said) => new Date(s.item.createdAt).toLocaleDateString(locale());
     const about = [
-      `Уже записано:\n${known.map((k) => `${k.id}. ${k.text}`).join("\n") || "ничего"}`,
+      say(
+        `Уже записано:\n${known.map((k) => `${k.id}. ${k.text}`).join("\n") || "ничего"}`,
+        `Already recorded:\n${known.map((k) => `${k.id}. ${k.text}`).join("\n") || "nothing"}`,
+      ),
       rejected.length
-        ? `Пользователь убрал из памяти, снова не записывай:\n${rejected
-            .slice(0, 20)
-            .map((r) => `- ${r}`)
-            .join("\n")}`
+        ? say(
+            `Пользователь убрал из памяти, снова не записывай:\n${rejected
+              .slice(0, 20)
+              .map((r) => `- ${r}`)
+              .join("\n")}`,
+            `The user removed these from memory, do not record them again:\n${rejected
+              .slice(0, 20)
+              .map((r) => `- ${r}`)
+              .join("\n")}`,
+          )
         : "",
-      own.length ? `Навыки уже есть:\n${own.map((s) => `- ${s.name}: ${s.description}`).join("\n")}` : "",
+      own.length
+        ? say(
+            `Навыки уже есть:\n${own.map((s) => `- ${s.name}: ${s.description}`).join("\n")}`,
+            `Skills that already exist:\n${own.map((s) => `- ${s.name}: ${s.description}`).join("\n")}`,
+          )
+        : "",
       p.old.length
-        ? `Раньше в этом чате, уже разобрано:\n${p.old
-            .map((s) => s.text)
-            .join("\n")
-            .slice(-1_500)}`
+        ? say(
+            `Раньше в этом чате, уже разобрано:\n${p.old
+              .map((s) => s.text)
+              .join("\n")
+              .slice(-1_500)}`,
+            `Earlier in this chat, already gone through:\n${p.old
+              .map((s) => s.text)
+              .join("\n")
+              .slice(-1_500)}`,
+          )
         : "",
       p.recipe
-        ? "Агент долго подбирал команды для этой работы и нашёл рабочие, их запишут без тебя: skill обязателен."
+        ? say(
+            "Агент долго подбирал команды для этой работы и нашёл рабочие, их запишут без тебя: skill обязателен.",
+            "The agent spent a long time finding commands for this work and found working ones, they will be recorded without you: skill is required.",
+          )
         : "",
-      existsSync(join(thread.cwd, ".git")) ? `Проект, о котором чат: ${project}` : "",
-      `Сообщения пользователя:\n${p.batch.map((s, i) => `[${i + 1}] (${day(s)}) ${s.asked ? `(агент спросил: «${s.asked}») ` : ""}${s.text}`).join("\n\n")}`,
+      existsSync(join(thread.cwd, ".git"))
+        ? say(`Проект, о котором чат: ${project}`, `The project the chat is about: ${project}`)
+        : "",
+      say(
+        `Сообщения пользователя:\n${p.batch.map((s, i) => `[${i + 1}] (${day(s)}) ${s.asked ? `(агент спросил: «${s.asked}») ` : ""}${s.text}`).join("\n\n")}`,
+        `The user's messages:\n${p.batch.map((s, i) => `[${i + 1}] (${day(s)}) ${s.asked ? `(the agent asked: “${s.asked}”) ` : ""}${s.text}`).join("\n\n")}`,
+      ),
     ];
     const messages: ChatMessage[] = [
-      { role: "system", content: SYSTEM },
+      { role: "system", content: inLang(SYSTEM) },
       { role: "user", content: about.filter(Boolean).join("\n\n") },
     ];
     const plan = await this.ask(thread, model, messages, signal);
@@ -473,7 +557,8 @@ export class Learner {
             ];
           const old = known.find((k) => k.id === String(f.replaces ?? ""));
           const target: MemoryTarget = f.about === "user" ? "user" : "memory";
-          return text ? [{ from: said ? [said] : [], target, text, ...(old ? { old } : {}) }] : [];
+          const heard = p.batch.filter((s, i) => s === said || i === Number(m.n) - 1);
+          return text ? [{ from: said ? [said] : [], heard, target, text, ...(old ? { old } : {}) }] : [];
         }),
       );
     // чего человек не говорил, модель переписывает его словами — один раз
@@ -486,6 +571,7 @@ export class Learner {
       const inside = wider ? [f] : ours.filter((o) => covered(o.text, f.text));
       for (const o of inside) {
         if (o.old && !kept.old) kept.old = o.old;
+        kept.heard = p.batch.filter((s) => kept.heard.includes(s) || o.heard.includes(s));
         if (o !== f) ours.splice(ours.indexOf(o), 1);
       }
       if (!wider) ours.push(f);
@@ -493,13 +579,13 @@ export class Learner {
     const sift = (facts: Fact[]) => {
       for (const f of facts) {
         if (!f.old && onlyNow(f.text, f.from.map((s) => s.text).join("\n"))) {
-          report.refused.push({ text: f.text, why: "только для этой задачи" });
+          report.refused.push({ text: f.text, why: say("только для этой задачи", "only for this task") });
           continue;
         }
         const extra = notSaid(f.text, `${p.words}\n${f.old?.text ?? ""}`, context);
         if (extra) {
-          foreign.push(`- «${f.text}»: ${NOT_SAID}: ${extra}`);
-          report.refused.push({ text: f.text, why: `${NOT_SAID}: ${extra}` });
+          foreign.push(`- «${f.text}»: ${inLang(NOT_SAID)}: ${extra}`);
+          report.refused.push({ text: f.text, why: `${inLang(NOT_SAID)}: ${extra}` });
         } else add(f);
       }
     };
@@ -507,15 +593,23 @@ export class Learner {
     if (foreign.length) {
       messages.push({
         role: "user",
-        content: REWRITE.replace("{list}", foreign.join("\n")),
+        content: inLang(REWRITE).replace("{list}", foreign.join("\n")),
       });
       const again = factsOf(await this.ask(thread, model, messages, signal));
       // вместе с исправленными модель повторяет и остальные записи
       sift(again.filter((f) => !ours.some((o) => related(f.text, o.text))));
     }
+    // во что прежние записи превратились в этом же чате
+    const renewed = new Map<string, string>();
     const save = (f: Fact) => {
+      const first = f.old && !report.replaced.includes(f.old.text) ? f.old.text : undefined;
       const why = this.save(f, p.words, context, rejected, report);
       if (why) report.refused.push({ text: f.text, why });
+      else if (first) {
+        renewed.set(first, f.text);
+        // замену заменили ещё раз
+        for (const [was, now] of renewed) if (now === first) renewed.set(was, f.text);
+      }
       return !why;
     };
     const merged = new Set<Fact>();
@@ -524,8 +618,8 @@ export class Learner {
       const same = f.old ? ours.filter((x) => x.old === f.old) : [f];
       // в прежней записи было и то, о чём человек сейчас не говорил: терять это нельзя
       if (f.old && loses(f.old.text, same.map((x) => x.text).join("\n"))) {
-        const text = await this.merge(thread, model, f.old.text, same, signal);
-        const from = p.batch.filter((s) => same.some((x) => x.from.includes(s)));
+        const from = p.batch.filter((s) => same.some((x) => x.heard.includes(s)));
+        const text = await this.merge(thread, model, f.old.text, from, signal);
         if (text && save({ ...f, text, from })) {
           for (const x of same) merged.add(x);
           continue;
@@ -534,9 +628,11 @@ export class Learner {
       // модель не заметила, что об этом уже есть запись
       const rival = f.old
         ? undefined
-        : known.find(
-            (k) => !report.replaced.includes(k.text) && related(f.text, k.text) && !covered(f.text, k.text),
-          );
+        : known
+            .map((k) => ({ ...k, text: renewed.get(k.text) ?? k.text }))
+            .find(
+              (k) => !report.replaced.includes(k.text) && related(f.text, k.text) && !covered(f.text, k.text),
+            );
       if (rival) {
         const text = await this.sameThing(thread, model, rival.text, f.text, signal);
         if (text && save({ ...f, text, old: rival })) continue;
@@ -545,7 +641,11 @@ export class Learner {
     }
     if (skills && (plan.skill || p.recipe)) {
       const why = this.saveSkill(skills, plan.skill, p, p.batch[Number(plan.skill?.from) - 1], report);
-      if (why) report.refused.push({ text: `навык ${String(plan.skill?.name ?? "")}`, why });
+      if (why)
+        report.refused.push({
+          text: say(`навык ${String(plan.skill?.name ?? "")}`, `skill ${String(plan.skill?.name ?? "")}`),
+          why,
+        });
     }
   }
 
@@ -560,23 +660,28 @@ export class Learner {
     const { memory } = this.o;
     const { text, from, target } = f;
     const last = from.at(-1);
-    if (!text || !last) return "не указано, из какого сообщения";
-    if (text.length > MAX_FACT) return `длиннее ${MAX_FACT} символов`;
-    if (text.includes(SECRET)) return "в записи пароль или ключ";
+    if (!text || !last)
+      return say("не указано, из какого сообщения", "the message it comes from is not given");
+    if (text.length > MAX_FACT)
+      return say(`длиннее ${MAX_FACT} символов`, `longer than ${MAX_FACT} characters`);
+    if (text.includes(inLang(SECRET)))
+      return say("в записи пароль или ключ", "the entry has a password or a key");
     const extra = notSaid(text, `${words}\n${f.old?.text ?? ""}`, context);
-    if (extra) return `${NOT_SAID}: ${extra}`;
+    if (extra) return `${inLang(NOT_SAID)}: ${extra}`;
     if (rejected.some((r) => r.toLowerCase() === text.toLowerCase() || alike(text, r)))
-      return "человек это убрал";
+      return say("человек это убрал", "the person removed this");
     // пока шёл запрос, запись могли поменять
     const now = memory.readAll().flatMap((x) => x.entries);
     // прежнюю запись уже заменил другой факт из того же чата: этот ложится рядом
     const old = f.old && report.replaced.includes(f.old.text) ? undefined : f.old;
     const twin = now.find((e) => e !== old?.text && covered(text, e));
-    if (twin) return `уже есть: ${twin}`;
+    if (twin) return say(`уже есть: ${twin}`, `already there: ${twin}`);
     if (old) {
-      if (!now.includes(old.text)) return "прежняя запись уже изменилась";
-      if (covered(text, old.text)) return "ничего нового";
-      if (this.saidAt(old.text) > last.item.createdAt) return "запись новее этих слов";
+      if (!now.includes(old.text))
+        return say("прежняя запись уже изменилась", "the earlier entry has already changed");
+      if (covered(text, old.text)) return say("ничего нового", "nothing new");
+      if (this.saidAt(old.text) > last.item.createdAt)
+        return say("запись новее этих слов", "the entry is newer than these words");
     }
     const origin: MemoryOrigin = {
       threadId: last.item.threadId,
@@ -593,7 +698,7 @@ export class Learner {
         : { action: "add", target, text },
       origin,
     );
-    if (r.isError) return r.content.split("\n")[0] ?? "не записано";
+    if (r.isError) return r.content.split("\n")[0] ?? say("не записано", "not recorded");
     if (old) report.replaced.push(old.text);
     report.saved.push({ text, ...(r.change !== undefined ? { change: r.change } : {}) });
     return null;
@@ -616,9 +721,9 @@ export class Learner {
   ): string | null {
     const { recipe } = p;
     const said = from ?? p.batch.find((s) => recipe?.scripts.some((x) => s.text.includes(x))) ?? p.batch[0];
-    if (!said) return "не указано, из какого сообщения";
+    if (!said) return say("не указано, из какого сообщения", "the message it comes from is not given");
     const steps = stepsIn(said.text);
-    if (!recipe && steps < 3) return "в сообщении нет порядка действий";
+    if (!recipe && steps < 3) return say("в сообщении нет порядка действий", "the message has no procedure");
     const planned = String(plan?.name ?? "")
       .trim()
       .toLowerCase()
@@ -631,12 +736,15 @@ export class Learner {
         ?.replace(/\.\w+$/, "")
         .toLowerCase() ?? "";
     const name = NAME.test(planned) && planned.length <= 64 ? planned : `run-${script}`;
-    if (!NAME.test(name)) return "нет подходящего имени";
+    if (!NAME.test(name)) return say("нет подходящего имени", "no suitable name");
     let about = String(plan?.description ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (!about || about.length > MAX_DESCRIPTION || notSaid(about, p.words))
-      about = `Такая же работа: ${said.text.replace(/\s+/g, " ").slice(0, 200)}`;
+      about = say(
+        `Такая же работа: ${said.text.replace(/\s+/g, " ").slice(0, 200)}`,
+        `The same kind of work: ${said.text.replace(/\s+/g, " ").slice(0, 200)}`,
+      );
     const log = skills.log(10_000);
     const nameOf = (path: string) => path.split("/").at(-2) ?? "";
     const knows = (text: string) =>
@@ -648,22 +756,26 @@ export class Learner {
           knows(e.before ?? "") ||
           alike(about, (e.entryBefore ?? "").replace(/^\S+: /, ""))
         )
-          return "человек убрал такой навык";
+          return say("человек убрал такой навык", "the person removed this skill");
     const all = skills.all(skills.dir);
     const mine = all.filter((s) => s.source === "user");
     const old = mine.find((s) => s.name === name) ?? mine.find((s) => knows(skills.text(s.name)));
-    const date = new Date(said.item.createdAt).toLocaleDateString("ru-RU");
+    const date = new Date(said.item.createdAt).toLocaleDateString(locale());
     const parts = skillParts(steps >= 3 ? said.text : "", recipe, date);
-    if (old && !old.on) return "человек выключил такой навык";
+    if (old && !old.on) return say("человек выключил такой навык", "the person turned this skill off");
     if (old) {
       const last = log.find((e) => e.path === old.path);
       const text = skills.text(old.name);
-      if (last?.source !== "agent" || last.quote === undefined) return `навык ${old.name} уже есть`;
+      if (last?.source !== "agent" || last.quote === undefined)
+        return say(`навык ${old.name} уже есть`, `the skill ${old.name} already exists`);
       const known = (recipe?.commands ?? []).every((c) => text.includes(c));
-      if (known && (steps < 3 || text.includes(quoted(said.text)))) return `навык ${old.name} уже есть`;
+      if (known && (steps < 3 || text.includes(quoted(said.text))))
+        return say(`навык ${old.name} уже есть`, `the skill ${old.name} already exists`);
       // новое важнее старого, но чего в этом чате не было, остаётся прежним
-      parts.order ||= section(text, "Порядок");
-      parts.commands ||= section(text, "Команды");
+      // не надпись: разделы навыка на любом языке
+      parts.order ||= section(text, "Порядок") || section(text, "Procedure");
+      // не надпись: разделы навыка на любом языке
+      parts.commands ||= section(text, "Команды") || section(text, "Commands");
     }
     const body = [parts.order, parts.commands].filter(Boolean).join("\n\n");
     // встроенный с таким именем не заслоняем
@@ -676,7 +788,7 @@ export class Learner {
     });
     if (r.isError) return r.content;
     report.saved.push({
-      text: `навык ${old?.name ?? free}: ${about}`,
+      text: say(`навык ${old?.name ?? free}: ${about}`, `skill ${old?.name ?? free}: ${about}`),
       ...(r.change !== undefined ? { change: r.change } : {}),
     });
     return null;
@@ -699,7 +811,13 @@ export class Learner {
       if (attempt === 2) return { messages: [], skill: null };
       messages.push(
         { role: "assistant", content },
-        { role: "user", content: "Это не разобрать. Ответь ещё раз: только JSON с полями messages и skill." },
+        {
+          role: "user",
+          content: say(
+            "Это не разобрать. Ответь ещё раз: только JSON с полями messages и skill.",
+            "This cannot be parsed. Answer again: only JSON with the fields messages and skill.",
+          ),
+        },
       );
     }
   }
@@ -716,13 +834,13 @@ export class Learner {
       thread.id,
       model,
       [
-        { role: "system", content: SAME },
-        { role: "user", content: `Запись: ${old}\n\nНовое: ${text}` },
+        { role: "system", content: inLang(SAME) },
+        { role: "user", content: say(`Запись: ${old}\n\nНовое: ${text}`, `Entry: ${old}\n\nNew: ${text}`) },
       ],
       signal,
     );
     const answer = content.trim().split("\n")[0] ?? "";
-    return /^разное/i.test(answer) ? "" : withoutPast(answer);
+    return /^(разное|different)/i.test(answer) ? "" : withoutPast(answer);
   }
 
   /** Прежняя запись с новыми словами человека: одной строкой; пусто — не вышло. */
@@ -730,16 +848,22 @@ export class Learner {
     thread: Thread,
     model: { key: string; effort?: ReasoningEffort },
     old: string,
-    facts: Fact[],
+    from: Said[],
     signal: AbortSignal | undefined,
   ): Promise<string> {
-    const said = [...new Set(facts.flatMap((f) => f.from.map((s) => s.text)))].join("\n");
+    const said = [...new Set(from.map((s) => s.text))].join("\n");
     const content = await this.chat(
       thread.id,
       model,
       [
-        { role: "system", content: MERGE },
-        { role: "user", content: `Запись: ${old}\n\nПользователь сказал:\n${said}` },
+        { role: "system", content: inLang(MERGE) },
+        {
+          role: "user",
+          content: say(
+            `Запись: ${old}\n\nПользователь сказал:\n${said}`,
+            `Entry: ${old}\n\nThe user said:\n${said}`,
+          ),
+        },
       ],
       signal,
     );
@@ -828,7 +952,7 @@ function questionBefore(text: string, answer: string): string | undefined {
 /** Сколько действий описано в сообщении: предложения и пункты списка, где есть повеление или порядок. */
 const stepsIn = (text: string) =>
   text
-    .split(/(?<=[.;!?])\s+(?=\p{Lu})|\n+|;\s+|,\s+(?:потом|затем|после этого)\s+/u)
+    .split(/(?<=[.;!?])\s+(?=\p{Lu})|\n+|;\s+|,\s+(?:потом|затем|после этого|then|and then|after that)\s+/u)
     .filter((s) => s.trim().length > 8).length;
 
 const quoted = (text: string) =>
@@ -840,10 +964,16 @@ const quoted = (text: string) =>
 function skillParts(words: string, recipe: Recipe | null, date: string) {
   return {
     order: words
-      ? `## Порядок\n\nТак его описал пользователь ${date}. Даты, числа и имена файлов там из прошлого раза: возьми новые.\n\n${quoted(words)}`
+      ? say(
+          `## Порядок\n\nТак его описал пользователь ${date}. Даты, числа и имена файлов там из прошлого раза: возьми новые.\n\n${quoted(words)}`,
+          `## Procedure\n\nThe user described it this way on ${date}. The dates, numbers and file names in it are from the last time: use the new ones.\n\n${quoted(words)}`,
+        )
       : "",
     commands: recipe
-      ? `## Команды\n\nСработали ${date}, запускать из рабочей папки по порядку. Начни сразу с них: в прошлый раз подбор занял ${recipe.calls} вызовов. Даты и имена файлов возьми из новой задачи.\n\n${recipe.commands.map((c, i) => `${i + 1}. \`${c}\``).join("\n")}`
+      ? say(
+          `## Команды\n\nСработали ${date}, запускать из рабочей папки по порядку. Начни сразу с них: в прошлый раз подбор занял ${recipe.calls} вызовов. Даты и имена файлов возьми из новой задачи.\n\n${recipe.commands.map((c, i) => `${i + 1}. \`${c}\``).join("\n")}`,
+          `## Commands\n\nWorked on ${date}, run them from the working folder in order. Start with them right away: last time it took ${recipe.calls} calls to find them. Take the dates and file names from the new task.\n\n${recipe.commands.map((c, i) => `${i + 1}. \`${c}\``).join("\n")}`,
+        )
       : "",
   };
 }

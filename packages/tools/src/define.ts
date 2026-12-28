@@ -1,3 +1,4 @@
+import { allInLang, say } from "@harness/protocol/lang";
 import { z } from "zod";
 import type { Sandbox } from "./sandbox.js";
 import type { ToolContext, ToolOutcome, ToolSchema } from "./types.js";
@@ -56,8 +57,11 @@ function clean(v: unknown): unknown {
 /** Ошибка валидации zod → одна-две строки для модели + пример. */
 export function describeIssues(def: ToolDef, error: z.ZodError): string {
   const parts = error.issues.slice(0, 3).map((i) => {
-    const at = i.path.length ? i.path.join(".") : "аргументы";
+    const at = i.path.length ? i.path.join(".") : say("аргументы", "arguments");
     return `${at}: ${i.message}`;
   });
-  return `Неверные аргументы ${def.name} — ${parts.join("; ")}. Пример: ${JSON.stringify(def.example)}`;
+  return say(
+    `Неверные аргументы ${def.name} — ${parts.join("; ")}. Пример: ${JSON.stringify(def.example)}`,
+    `Invalid arguments of ${def.name}: ${parts.join("; ")}. Example: ${JSON.stringify(allInLang(def.example))}`,
+  );
 }

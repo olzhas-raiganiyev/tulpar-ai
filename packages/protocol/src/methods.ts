@@ -16,6 +16,7 @@ import {
   TurnId,
   TurnMode,
 } from "./items.js";
+import { LANG_CODES } from "./lang.js";
 import { LogBody, LogEntry, LogFilter, LogId } from "./log.js";
 import { Schedule, ScheduleNotice, ScheduleTask } from "./schedule.js";
 
@@ -317,7 +318,13 @@ export const ClientRequests = {
   /** Страница настроек (0.29.0, P7-01). Тему и ширину панелей помнит само окно. */
   "settings/read": { params: Empty, result: AppSettings },
   /** Меняет только то, что передано; действует сразу, без перезапуска. */
-  "settings/write": { params: AppSettings.pick({ learn: true, person: true }), result: AppSettings },
+  "settings/write": {
+    params: AppSettings.pick({ learn: true, person: true }).extend({
+      /** Язык окна (0.32.0): на нём указания модели, карточки и ошибки. Окно называет его при подключении. */
+      lang: z.enum(LANG_CODES).optional(),
+    }),
+    result: AppSettings,
+  },
   /** Навыки: свои, встроенные и проекта `cwd`. */
   "skills/list": {
     params: z.object({ cwd: z.string().startsWith("/").optional() }),

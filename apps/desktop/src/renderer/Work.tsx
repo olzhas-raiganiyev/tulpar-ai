@@ -209,9 +209,13 @@ function contextLabel(i: Item): string {
   if (i.kind === "snapshot")
     return tr.work.readRules(i.files.map((f) => f.path.split("/").at(-1)).join(", "));
   // не надпись: заголовки ядра
-  if (i.text.startsWith("[Обращение к пользователю")) return tr.work.newPerson;
+  if (/^\[(Обращение к пользователю|How to address the user)/.test(i.text)) return tr.work.newPerson;
   // не надпись: заголовки ядра
-  return /^\[(Память обновилась|Навыки обновились)\]/.test(i.text) ? tr.work.newMemory : tr.work.newRules;
+  return /^\[(Память обновилась|Навыки обновились|Memory has been updated|Skills have been updated)\]/.test(
+    i.text,
+  )
+    ? tr.work.newMemory
+    : tr.work.newRules;
 }
 
 function PlanList({ item }: { item: ToolEntry["item"] }) {

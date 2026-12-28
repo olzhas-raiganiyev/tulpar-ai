@@ -27,6 +27,7 @@ import {
   type LogMessage,
   logText,
   PROTOCOL_VERSION,
+  say,
 } from "@harness/protocol";
 import { Redactor } from "./redact.js";
 
@@ -206,7 +207,15 @@ export class Journal {
         ...(retry !== undefined ? { retry } : {}),
         ...(e instanceof ModelError && e.status !== undefined ? { status: e.status } : {}),
       },
-      { ...partial, text: partial?.text ? `${text}\n\nУспела написать:\n${partial.text}` : text },
+      {
+        ...partial,
+        text: partial?.text
+          ? say(
+              `${text}\n\nУспела написать:\n${partial.text}`,
+              `${text}\n\nHad time to write:\n${partial.text}`,
+            )
+          : text,
+      },
     );
   }
 
@@ -346,7 +355,7 @@ export class Journal {
         const from = line(record(this.preview(draft), now, refs ?? this.redactor.deep(body)));
         const bytes = Buffer.from(out.join(""));
         const done = writeSync(fd, bytes);
-        if (done !== bytes.length) throw new Error("диск полон");
+        if (done !== bytes.length) throw new Error(say("диск полон", "the disk is full"));
         this.size = at;
         this.missed = 0;
         for (const [k, v] of added) this.parts.set(k, v);
@@ -368,7 +377,14 @@ export class Journal {
     const mb = Math.round(this.maxBytes / 1024 / 1024);
     line(
       record(
-        { kind: "gap", missed: 0, text: `За день набралось ${mb} МБ. Запись продолжится завтра.` },
+        {
+          kind: "gap",
+          missed: 0,
+          text: say(
+            `За день набралось ${mb} МБ. Запись продолжится завтра.`,
+            `${mb} MB in one day. Recording will continue tomorrow.`,
+          ),
+        },
         now,
         {},
       ),
@@ -444,11 +460,11 @@ export class Journal {
   async read(id: string): Promise<{ entry: LogEntry; body: LogBody }> {
     const { day, at } = place(id);
     const fh = await open(this.path(day), "r").catch(() => undefined);
-    if (!fh) throw new Error("Записи уже нет в журнале");
+    if (!fh) throw new Error(say("Записи уже нет в журнале", "The entry is no longer in the log"));
     try {
       const raw = await lineAt(fh, at);
       const entry = raw && toEntry(day, at, raw);
-      if (!entry) throw new Error("Записи уже нет в журнале");
+      if (!entry) throw new Error(say("Записи уже нет в журнале", "The entry is no longer in the log"));
       return { entry, body: await this.body(fh, raw) };
     } finally {
       await fh.close();
@@ -467,7 +483,10 @@ export class Journal {
       const out = createWriteStream(file, { mode: 0o600 });
       const put = (s: string) => out.write(`${s}\n\n`) || new Promise((r) => out.once("drain", r));
       out.write(
-        `Журнал ${APP_NAME}\nСохранён: ${now.toLocaleString("ru")}\nПротокол ${PROTOCOL_VERSION}, Darwin ${release()}, модели: ${this.server}\nКлючи и пароли, которые удалось узнать, заменены на •••\n\n`,
+        say(
+          `Журнал ${APP_NAME}\nСохранён: ${now.toLocaleString("ru")}\nПротокол ${PROTOCOL_VERSION}, Darwin ${release()}, модели: ${this.server}\nКлючи и пароли, которые удалось узнать, заменены на •••\n\n`,
+          `${APP_NAME} log\nSaved: ${now.toLocaleString("en-GB")}\nProtocol ${PROTOCOL_VERSION}, Darwin ${release()}, models: ${this.server}\nKeys and passwords that could be recognised are replaced with •••\n\n`,
+        ),
       );
       let records = 0;
       for (const day of this.days().reverse()) {

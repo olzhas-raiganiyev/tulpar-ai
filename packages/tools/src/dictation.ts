@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { copyFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { say } from "@harness/protocol/lang";
 import { modelFiles, whisperModel } from "./audio.js";
 import { documentsProject, envPython, shellQuote } from "./documents.js";
 import { commandEnv } from "./exec.js";
@@ -88,8 +89,14 @@ export class Dictation {
 
   private async recognize(path: string, hint: string): Promise<Dictated> {
     const st = await stat(path).catch(() => null);
-    if (!st?.isFile()) return { problem: "Запись не сохранилась." };
-    if (st.size > MAX_FILE) return { problem: "Запись длиннее часа. Вложи её файлом." };
+    if (!st?.isFile()) return { problem: say("Запись не сохранилась.", "The recording was not saved.") };
+    if (st.size > MAX_FILE)
+      return {
+        problem: say(
+          "Запись длиннее часа. Вложи её файлом.",
+          "The recording is longer than an hour. Attach it as a file.",
+        ),
+      };
     const live = this.start();
     if ("problem" in live) return live;
     this.busy++;
@@ -101,9 +108,14 @@ export class Dictation {
       await copyFile(path, audio);
       const a = await this.ask(live, id, { id, audio, hint });
       if (a.text !== undefined) return { text: a.text.trim() };
-      return { problem: a.error ?? "Распознавание не ответило." };
+      return { problem: a.error ?? say("Распознавание не ответило.", "Speech recognition did not respond.") };
     } catch (e) {
-      return { problem: `Не удалось распознать запись: ${(e as Error).message}` };
+      return {
+        problem: say(
+          `Не удалось распознать запись: ${(e as Error).message}`,
+          `Could not recognise the recording: ${(e as Error).message}`,
+        ),
+      };
     } finally {
       await rm(audio, { force: true }).catch(() => {});
       this.busy--;
@@ -114,7 +126,12 @@ export class Dictation {
   private ask(live: Live, id: number, body: object): Promise<Answer> {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
-        resolve({ error: "Распознавание идёт слишком долго. Вложи запись файлом." });
+        resolve({
+          error: say(
+            "Распознавание идёт слишком долго. Вложи запись файлом.",
+            "Speech recognition is taking too long. Attach the recording as a file.",
+          ),
+        });
         kill(live.child);
       }, ANSWER_MS);
       live.waiting.set(id, (a) => {
@@ -142,7 +159,10 @@ export class Dictation {
     const model = env && existsSync(envPython(env)) ? whisperModel(env) : null;
     if (!env || !model)
       return {
-        problem: "Распознавание речи не установлено. Выполни в терминале: harness docs install --audio",
+        problem: say(
+          "Распознавание речи не установлено. Выполни в терминале: harness docs install --audio",
+          "Speech recognition is not installed. Run in the terminal: harness docs install --audio",
+        ),
         need: "audio",
       };
     const temp = agentTemp(`dictation:${randomUUID()}`);
@@ -198,7 +218,10 @@ export class Dictation {
 
 const gone = (live: Live): string => {
   const why = live.words.trim().split("\n").pop()?.slice(0, 300);
-  return `Распознавание остановилось${why ? `: ${why}` : ""}.`;
+  return say(
+    `Распознавание остановилось${why ? `: ${why}` : ""}.`,
+    `Speech recognition stopped${why ? `: ${why}` : ""}.`,
+  );
 };
 
 /** Вместе со всей группой: песочница и Python — разные процессы. */

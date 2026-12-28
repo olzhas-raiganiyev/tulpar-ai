@@ -68,7 +68,7 @@ export function ApprovalPanel({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [request.requestId]);
   // не надпись: слова ядра
-  const planMode = action.summary.includes("режим «план»");
+  const planMode = /режим «план»|“plan” mode/.test(action.summary);
   const where = action.note
     ? action.note
     : action.kind === "command"

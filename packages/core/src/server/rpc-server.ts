@@ -15,9 +15,11 @@ import {
   parseClientParams,
   type ServerParams,
   ServerRequests,
+  say,
   type ThreadInfo,
   type Worktree,
 } from "@harness/protocol";
+import { saveLang } from "../agent-lang.js";
 import { AttachmentError } from "../attachments.js";
 import { dictationHint } from "../dictation-hint.js";
 import type { Harness } from "../harness.js";
@@ -382,9 +384,13 @@ export class RpcServer {
   /** Чего чат ждёт от человека. */
   private waiting(threadId: string): string | undefined {
     const [approval] = this.approvals.pendingFor(threadId);
-    if (approval) return `Ждёт твоего разрешения: ${approval.action.summary}`;
+    if (approval)
+      return say(
+        `Ждёт твоего разрешения: ${approval.action.summary}`,
+        `Waiting for your permission: ${approval.action.summary}`,
+      );
     const [question] = this.questions.pendingFor(threadId);
-    return question && `Спрашивает: ${question.question}`;
+    return question && say(`Спрашивает: ${question.question}`, `Asks: ${question.question}`);
   }
 
   /** Живые сведения о треде для списка: что с ним сейчас, как назвать, сколько занято контекста. */
@@ -433,7 +439,10 @@ export class RpcServer {
     try {
       msg = JSON.parse(text) as typeof msg;
     } catch {
-      conn.send({ id: null, error: { code: ErrorCode.ParseError, message: "Невалидный JSON" } });
+      conn.send({
+        id: null,
+        error: { code: ErrorCode.ParseError, message: say("Невалидный JSON", "Invalid JSON") },
+      });
       return;
     }
     const id = typeof msg.id === "string" || typeof msg.id === "number" ? msg.id : undefined;
@@ -443,12 +452,24 @@ export class RpcServer {
       return;
     }
     if (typeof msg.method !== "string") {
-      conn.send({ id: id ?? null, error: { code: ErrorCode.InvalidRequest, message: "Нет поля method" } });
+      conn.send({
+        id: id ?? null,
+        error: {
+          code: ErrorCode.InvalidRequest,
+          message: say("Нет поля method", "The method field is missing"),
+        },
+      });
       return;
     }
     if (id === undefined) return; // уведомления от клиента не предусмотрены
     if (!isClientMethod(msg.method)) {
-      conn.send({ id, error: { code: ErrorCode.MethodNotFound, message: `Нет метода ${msg.method}` } });
+      conn.send({
+        id,
+        error: {
+          code: ErrorCode.MethodNotFound,
+          message: say(`Нет метода ${msg.method}`, `There is no method ${msg.method}`),
+        },
+      });
       return;
     }
     try {
@@ -514,7 +535,8 @@ export class RpcServer {
   /** Человек ответил на карточку: разрешение или вопрос агента. */
   answered(req: ApprovalRequest | QuestionRequest, value: string | undefined, answer = ""): void {
     const about = "action" in req ? req.action.summary : req.question;
-    const detail = "action" in req ? (req.action.detail ?? "") : answer && `Ответ: ${answer}`;
+    const detail =
+      "action" in req ? (req.action.detail ?? "") : answer && say(`Ответ: ${answer}`, `Answer: ${answer}`);
     this.h.journal?.action(
       "action" in req ? "approval" : "answer",
       {
@@ -534,13 +556,17 @@ export class RpcServer {
 
   private get journal(): Journal {
     const { journal } = this.h;
-    if (!journal) throw new RpcError(ErrorCode.InvalidRequest, "Журнал не ведётся");
+    if (!journal) throw new RpcError(ErrorCode.InvalidRequest, say("Журнал не ведётся", "The log is off"));
     return journal;
   }
 
   private thread(threadId: string) {
     const t = this.h.store.getThread(threadId);
-    if (!t) throw new RpcError(ErrorCode.ThreadNotFound, `Тред ${threadId} не найден`);
+    if (!t)
+      throw new RpcError(
+        ErrorCode.ThreadNotFound,
+        say(`Тред ${threadId} не найден`, `Chat ${threadId} not found`),
+      );
     return t;
   }
 
@@ -582,7 +608,11 @@ export class RpcServer {
       case "thread/start": {
         const p = this.params(method, raw);
         const st = isAbsolute(p.cwd) ? await stat(p.cwd).catch(() => null) : null;
-        if (!st?.isDirectory()) throw new RpcError(ErrorCode.InvalidParams, `Папка не найдена: ${p.cwd}`);
+        if (!st?.isDirectory())
+          throw new RpcError(
+            ErrorCode.InvalidParams,
+            say(`Папка не найдена: ${p.cwd}`, `Folder not found: ${p.cwd}`),
+          );
         let worktree: Worktree | undefined;
         if (p.worktree) {
           try {
@@ -675,7 +705,7 @@ export class RpcServer {
       case "memory/write": {
         const p = this.params(method, raw);
         const m = runner.memory;
-        if (!m) throw new RpcError(ErrorCode.InvalidRequest, "Память выключена");
+        if (!m) throw new RpcError(ErrorCode.InvalidRequest, say("Память выключена", "Memory is off"));
         return this.attempt(() => ({ file: memoryFileView(m, m.edit(p.target, p.text, p.base)) }));
       }
       case "memory/log": {
@@ -689,14 +719,18 @@ export class RpcServer {
       case "memory/revert": {
         const p = this.params(method, raw);
         const m = runner.memory;
-        if (!m) throw new RpcError(ErrorCode.InvalidRequest, "Память выключена");
+        if (!m) throw new RpcError(ErrorCode.InvalidRequest, say("Память выключена", "Memory is off"));
         return this.attempt(() => ({ changed: m.revertTo(p.id) }));
       }
       case "memory/undo": {
         const p = this.params(method, raw);
         const path = store.getMemoryChange(p.id)?.path;
         const owner = [runner.memory, runner.skills].find((o) => o && path?.startsWith(`${o.dir}/`));
-        if (!owner) throw new RpcError(ErrorCode.InvalidRequest, `В журнале нет правки ${p.id}`);
+        if (!owner)
+          throw new RpcError(
+            ErrorCode.InvalidRequest,
+            say(`В журнале нет правки ${p.id}`, `There is no change ${p.id} in the log`),
+          );
         return this.attempt(() => {
           owner.undo(p.id);
           return {};
@@ -708,11 +742,17 @@ export class RpcServer {
         const p = this.params(method, raw);
         const { learner } = this.h;
         const { home } = this;
-        if (!home) throw new RpcError(ErrorCode.InvalidRequest, "Настройки здесь не сохраняются");
-        const { person } = p;
+        if (!home)
+          throw new RpcError(
+            ErrorCode.InvalidRequest,
+            say("Настройки здесь не сохраняются", "Settings are not saved here"),
+          );
+        const { person, lang } = p;
+        if (lang) this.attempt(() => saveLang(home, lang));
         if (person) this.attempt(() => savePerson(home, person));
         if (p.learn !== undefined && p.learn !== learner?.enabled) {
-          if (!learner) throw new RpcError(ErrorCode.InvalidRequest, "Память выключена");
+          if (!learner)
+            throw new RpcError(ErrorCode.InvalidRequest, say("Память выключена", "Memory is off"));
           this.attempt(() => saveLearn(home, p.learn as boolean));
           if (p.learn) this.startLearning();
           else await learner.turnOff();
@@ -750,7 +790,7 @@ export class RpcServer {
       case "skills/enable": {
         const p = this.params(method, raw);
         const s = runner.skills;
-        if (!s) throw new RpcError(ErrorCode.InvalidRequest, "Навыки выключены");
+        if (!s) throw new RpcError(ErrorCode.InvalidRequest, say("Навыки выключены", "Skills are off"));
         return this.attempt(() => {
           s.setOn(p.name, p.on, p.cwd ?? s.dir);
           return {};
@@ -759,7 +799,7 @@ export class RpcServer {
       case "council/enable": {
         const p = this.params(method, raw);
         const s = runner.skills;
-        if (!s) throw new RpcError(ErrorCode.InvalidRequest, "Навыки выключены");
+        if (!s) throw new RpcError(ErrorCode.InvalidRequest, say("Навыки выключены", "Skills are off"));
         return this.attempt(() => {
           s.council = p.on;
           return {};
@@ -768,7 +808,7 @@ export class RpcServer {
       case "skills/write": {
         const p = this.params(method, raw);
         const s = runner.skills;
-        if (!s) throw new RpcError(ErrorCode.InvalidRequest, "Навыки выключены");
+        if (!s) throw new RpcError(ErrorCode.InvalidRequest, say("Навыки выключены", "Skills are off"));
         return this.attempt(() => {
           s.edit(p.name, p.text, p.base);
           return {};
@@ -796,16 +836,33 @@ export class RpcServer {
         const p = this.params(method, raw);
         const thread = this.thread(p.threadId);
         const wt = thread.worktree;
-        if (!wt) throw new RpcError(ErrorCode.InvalidRequest, "У треда нет своего worktree");
+        if (!wt)
+          throw new RpcError(
+            ErrorCode.InvalidRequest,
+            say("У треда нет своего worktree", "This chat has no worktree of its own"),
+          );
         if (p.action !== "status" && (runner.isBusy(thread.id) || store.activeTurn(thread.id))) {
-          throw new RpcError(ErrorCode.InvalidRequest, "Сначала дождись конца хода или прерви его");
+          throw new RpcError(
+            ErrorCode.InvalidRequest,
+            say(
+              "Сначала дождись конца хода или прерви его",
+              "First wait for the turn to end or interrupt it",
+            ),
+          );
         }
         try {
           const wts = this.h.worktrees;
           switch (p.action) {
             case "status": {
               const status = await wts.status(wt);
-              return { thread, status, message: `изменений ${status.changed}, коммитов ${status.ahead}` };
+              return {
+                thread,
+                status,
+                message: say(
+                  `изменений ${status.changed}, коммитов ${status.ahead}`,
+                  `changes: ${status.changed}, commits: ${status.ahead}`,
+                ),
+              };
             }
             case "merge": {
               const r = await wts.merge(wt, `${thread.title} (local_harness)`);
@@ -813,21 +870,30 @@ export class RpcServer {
               return {
                 thread: next,
                 message: r.commits
-                  ? `Слито в ${r.into}: коммитов ${r.commits}; worktree и ветка удалены`
-                  : "Изменений не было; worktree удалён",
+                  ? say(
+                      `Слито в ${r.into}: коммитов ${r.commits}; worktree и ветка удалены`,
+                      `Merged into ${r.into}: commits: ${r.commits}; the worktree and the branch are deleted`,
+                    )
+                  : say(
+                      "Изменений не было; worktree удалён",
+                      "There were no changes; the worktree is deleted",
+                    ),
               };
             }
             case "remove": {
               await wts.remove(wt);
               return {
                 thread: store.setThreadWorktree(thread.id, { ...wt, state: "removed" }),
-                message: "Worktree и ветка удалены",
+                message: say("Worktree и ветка удалены", "The worktree and the branch are deleted"),
               };
             }
             case "keep":
               return {
                 thread: store.setThreadWorktree(thread.id, { ...wt, state: "kept" }),
-                message: `Оставлено: ветка ${wt.branch}, папка ${wt.path}`,
+                message: say(
+                  `Оставлено: ветка ${wt.branch}, папка ${wt.path}`,
+                  `Kept: branch ${wt.branch}, folder ${wt.path}`,
+                ),
               };
           }
         } catch (e) {
@@ -881,7 +947,10 @@ export class RpcServer {
         if (runner.busy)
           throw new RpcError(
             ErrorCode.InvalidRequest,
-            "Агент сейчас работает. Дождись конца хода или останови его, потом меняй модель",
+            say(
+              "Агент сейчас работает. Дождись конца хода или останови его, потом меняй модель",
+              "The agent is working now. Wait for the turn to end or stop it, then change the model",
+            ),
           );
         this.attempt(() => this.h.models?.use(p.key));
         return this.modelState();
@@ -911,7 +980,8 @@ export class RpcServer {
       case "turn/start": {
         const p = this.params(method, raw);
         const thread = this.thread(p.threadId);
-        if (thread.archived) throw new RpcError(ErrorCode.InvalidRequest, "Тред в архиве");
+        if (thread.archived)
+          throw new RpcError(ErrorCode.InvalidRequest, say("Тред в архиве", "The chat is archived"));
         const attachments = p.attachments?.length
           ? await this.h.attachments.take(p.attachments, thread.cwd).catch((e: unknown) => {
               if (e instanceof AttachmentError) throw new RpcError(ErrorCode.InvalidRequest, e.message);

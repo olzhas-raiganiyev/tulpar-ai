@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { lang, say } from "@harness/protocol/lang";
 import { seatbeltWorkerProfile } from "../sandbox.js";
 import { ToolError, type ToolOutcome } from "../types.js";
 
@@ -44,7 +45,12 @@ export function workerEntry(): string {
   if (existsSync(here)) return here;
   const fromDist = here.replace(`${join("src", "worker")}`, join("dist", "worker"));
   if (existsSync(fromDist)) return fromDist;
-  throw new Error(`Воркер файловых инструментов не собран: нет ${fromDist}. Запусти pnpm build.`);
+  throw new Error(
+    say(
+      `Воркер файловых инструментов не собран: нет ${fromDist}. Запусти pnpm build.`,
+      `The file tools worker is not built: ${fromDist} is missing. Run pnpm build.`,
+    ),
+  );
 }
 
 /** Корень пакета (папка с package.json) для файла модуля. */
@@ -63,6 +69,10 @@ export function runtimeReadPaths(entry: string): string[] {
   const node = realpathSync(process.execPath);
   out.add(dirname(dirname(node)));
   out.add(realpathSync(packageRoot(entry)));
+  // язык ответов (P7-05); в собранном приложении он внутри бандла
+  try {
+    out.add(packageRoot(realpathSync(fileURLToPath(import.meta.resolve("@harness/protocol/lang")))));
+  } catch {}
   for (const dep of ["zod", "diff"]) {
     try {
       // корень по имени: у пакетов бывают вложенные package.json (diff/libesm)
@@ -108,7 +118,7 @@ export class FileWorkerPool {
   }
 
   run(root: string, req: WorkerRequest, signal: AbortSignal): Promise<ToolOutcome> {
-    return this.send(root, req, signal);
+    return this.send(root, { ...req, lang: lang() }, signal);
   }
 
   /** Тестовая запись в обход проверок путей: доказывает, что наружу не пускает ОС. */
@@ -178,7 +188,10 @@ export class FileWorkerPool {
       }
     });
     child.on("exit", (code, sig) => {
-      const why = `воркер файловых инструментов завершился (${sig ?? code})${stderr ? `: ${stderr.trim()}` : ""}`;
+      const why = say(
+        `воркер файловых инструментов завершился (${sig ?? code})${stderr ? `: ${stderr.trim()}` : ""}`,
+        `the file tools worker exited (${sig ?? code})${stderr ? `: ${stderr.trim()}` : ""}`,
+      );
       for (const p of w.pending.values()) p.reject(new Error(why));
       w.pending.clear();
       if (this.workers.get(root) === w) this.workers.delete(root);
@@ -210,7 +223,7 @@ export class FileWorkerPool {
     else {
       const e = msg.error?.tool
         ? new ToolError(msg.error.message)
-        : new Error(msg.error?.message ?? "ошибка воркера");
+        : new Error(msg.error?.message ?? say("ошибка воркера", "worker error"));
       if (msg.error?.code) (e as NodeJS.ErrnoException).code = msg.error.code;
       p.reject(e);
     }
@@ -251,7 +264,7 @@ export class FileWorkerPool {
 }
 
 function abortError(): Error {
-  const e = new Error("Прервано");
+  const e = new Error(say("Прервано", "Interrupted"));
   e.name = "AbortError";
   return e;
 }

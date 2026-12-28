@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { say } from "@harness/protocol/lang";
 import { Agent, fetch as undiciFetch } from "undici";
 import { isRetryableStatus, ModelError } from "./errors.js";
 import { readSseData } from "./sse.js";
@@ -54,7 +55,13 @@ function toWireContent(content: string | ContentPart[]): unknown {
       return { type: "image_url", image_url: { url } };
     } catch {
       // копию удалили: старый тред должен продолжаться
-      return { type: "text", text: "[картинка больше недоступна: открой файл заново]" };
+      return {
+        type: "text",
+        text: say(
+          "[картинка больше недоступна: открой файл заново]",
+          "[the image is no longer available: open the file again]",
+        ),
+      };
     }
   });
 }
@@ -131,7 +138,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
       "abort",
       () => {
         clearTimeout(t);
-        reject(new ModelError("aborted", "Запрос отменён"));
+        reject(new ModelError("aborted", say("Запрос отменён", "The request was cancelled")));
       },
       { once: true },
     );
@@ -167,7 +174,7 @@ export class ChatCompletionsClient implements ModelClient {
   async *stream(req: ChatRequest, opts: CallOptions = {}): AsyncGenerator<StreamEvent, ChatResult> {
     const started = performance.now();
     const res = await this.connect(req, opts);
-    if (!res.body) throw new ModelError("protocol", "Пустое тело ответа");
+    if (!res.body) throw new ModelError("protocol", say("Пустое тело ответа", "The response body is empty"));
 
     let content = "";
     let reasoning = "";
@@ -186,11 +193,21 @@ export class ChatCompletionsClient implements ModelClient {
         try {
           chunk = JSON.parse(data) as WireChunk;
         } catch {
-          throw new ModelError("protocol", `Невалидный JSON в стриме: ${data.slice(0, 200)}`);
+          throw new ModelError(
+            "protocol",
+            say(
+              `Невалидный JSON в стриме: ${data.slice(0, 200)}`,
+              `Invalid JSON in the stream: ${data.slice(0, 200)}`,
+            ),
+          );
         }
         if (chunk.error) {
-          const msg = typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? "ошибка");
-          throw new ModelError("http", `Ошибка сервера в стриме: ${msg}`);
+          const msg =
+            typeof chunk.error === "string" ? chunk.error : (chunk.error.message ?? say("ошибка", "error"));
+          throw new ModelError(
+            "http",
+            say(`Ошибка сервера в стриме: ${msg}`, `Server error in the stream: ${msg}`),
+          );
         }
         if (chunk.usage) {
           const cached = chunk.usage.prompt_tokens_details?.cached_tokens;
@@ -237,10 +254,15 @@ export class ChatCompletionsClient implements ModelClient {
       }
     } catch (e) {
       if (e instanceof ModelError) throw e;
-      if (opts.signal?.aborted) throw new ModelError("aborted", "Запрос отменён");
-      throw new ModelError("stream_interrupted", `Стрим оборвался: ${reason(e)}`, {
-        retryable: true,
-      });
+      if (opts.signal?.aborted)
+        throw new ModelError("aborted", say("Запрос отменён", "The request was cancelled"));
+      throw new ModelError(
+        "stream_interrupted",
+        say(`Стрим оборвался: ${reason(e)}`, `The stream broke off: ${reason(e)}`),
+        {
+          retryable: true,
+        },
+      );
     }
 
     const toolCalls: ToolCall[] = [...calls.entries()]
@@ -275,7 +297,8 @@ export class ChatCompletionsClient implements ModelClient {
         // перед каждой попыткой: пока ждали повтора, модель могли выгрузить
         if (this.guard) model = await this.guard(req.model, signal);
       } catch (e) {
-        if (signal?.aborted) throw new ModelError("aborted", "Запрос отменён");
+        if (signal?.aborted)
+          throw new ModelError("aborted", say("Запрос отменён", "The request was cancelled"));
         if (!(e instanceof ModelError && e.retryable)) throw e;
         lastError = e;
         continue;
@@ -292,14 +315,28 @@ export class ChatCompletionsClient implements ModelClient {
           retryable: isRetryableStatus(res.status),
         });
       } catch (e) {
-        if (signal?.aborted) throw new ModelError("aborted", "Запрос отменён");
+        if (signal?.aborted)
+          throw new ModelError("aborted", say("Запрос отменён", "The request was cancelled"));
         lastError = timeout.aborted
-          ? new ModelError("timeout", `Нет ответа за ${this.timeoutMs} мс`, { retryable: true })
-          : new ModelError("network", `Сервер недоступен: ${(e as Error).message}`, { retryable: true });
+          ? new ModelError(
+              "timeout",
+              say(`Нет ответа за ${this.timeoutMs} мс`, `No reply in ${this.timeoutMs} ms`),
+              { retryable: true },
+            )
+          : new ModelError(
+              "network",
+              say(
+                `Сервер недоступен: ${(e as Error).message}`,
+                `The server is unavailable: ${(e as Error).message}`,
+              ),
+              { retryable: true },
+            );
       }
       if (!lastError.retryable) throw lastError;
     }
-    throw lastError ?? new ModelError("network", "Неизвестная ошибка соединения");
+    throw (
+      lastError ?? new ModelError("network", say("Неизвестная ошибка соединения", "Unknown connection error"))
+    );
   }
 }
 
@@ -315,5 +352,5 @@ function extractMessage(text: string): string {
     if (typeof j.error === "string") return j.error;
     if (j.error?.message) return j.error.message;
   } catch {}
-  return text.slice(0, 300) || "(пустой ответ)";
+  return text.slice(0, 300) || say("(пустой ответ)", "(empty reply)");
 }

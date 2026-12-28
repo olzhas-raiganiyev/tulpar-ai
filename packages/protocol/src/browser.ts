@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { say } from "./lang.js";
 
 /**
  * Браузер агента (P5-02, D-082). Страницы живут в приложении, вся логика — в packages/browser на
@@ -75,11 +76,13 @@ export type BrowserEvent = z.infer<typeof BrowserEvent>;
 export function browserRefusal(method: BrowserCommand, params: Record<string, unknown> = {}): string | null {
   if (method === "Page.navigate" && !/^https?:\/\//i.test(String(params.url)))
     // не надпись: ответ агенту
-    return "Открываются только адреса http и https";
+    return say("Открываются только адреса http и https", "Only http and https addresses can be opened");
   if (method === "Runtime.evaluate" && typeof params.contextId !== "number")
     // не надпись: ответ агенту
-    return "Скрипт — только в изолированной среде";
+    return say("Скрипт — только в изолированной среде", "A script runs only in an isolated environment");
   // не надпись: ответ агенту
-  if (method === "Input.dispatchKeyEvent" && params.key !== "Enter") return "Из клавиш — только Enter";
+  if (method === "Input.dispatchKeyEvent" && params.key !== "Enter")
+    // не надпись: ответ агенту
+    return say("Из клавиш — только Enter", "Enter is the only key allowed");
   return null;
 }

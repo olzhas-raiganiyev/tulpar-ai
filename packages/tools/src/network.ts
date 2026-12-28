@@ -1,3 +1,4 @@
+import { say } from "@harness/protocol/lang";
 import type { CommandResult } from "./exec.js";
 
 const NET_ERROR =
@@ -13,9 +14,16 @@ const FETCH_COMMAND = /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:curl|wget)\b[^\n;|]*ht
 export function networkNote(command: string, r: Pick<CommandResult, "output">, web: boolean): string {
   // curl -s об ошибке молчит, а `| head` прячет и код: в песочнице такая команда не срабатывает никогда
   if (!FETCH_COMMAND.test(command) && !NET_ERROR.test(r.output)) return "";
-  return `\n[Сеть для команд закрыта песочницей, другой командой этого не обойти. ${
-    web
-      ? "Страницы читай через web_fetch, ищи через web_search."
-      : "Если без интернета задачу не решить, скажи об этом пользователю."
-  }]`;
+  return say(
+    `\n[Сеть для команд закрыта песочницей, другой командой этого не обойти. ${
+      web
+        ? "Страницы читай через web_fetch, ищи через web_search."
+        : "Если без интернета задачу не решить, скажи об этом пользователю."
+    }]`,
+    `\n[The network is closed to commands by the sandbox, another command will not get around this. ${
+      web
+        ? "Read pages with web_fetch, search with web_search."
+        : "If the task cannot be done without the internet, tell the user."
+    }]`,
+  );
 }

@@ -7,6 +7,7 @@ import {
   type DurableEvent,
   type Lang,
   type LearnState,
+  lang,
   type ModelState,
   type ReasoningEffort,
   RpcClient,
@@ -225,6 +226,7 @@ export class HarnessStore {
       void this.start();
     });
     this.client = client;
+    this.tellLang();
     const list = await client.request("thread/list", {});
     this.set({ status: "online", error: null, threads: list.threads, info: list.info ?? {} });
     this.sendErrors();
@@ -484,6 +486,11 @@ export class HarnessStore {
     this.set({ council: r.council === true });
     return r;
   }
+
+  /** Язык окна — ещё и язык агента: его указаний, карточек и ошибок (P7-05). */
+  tellLang = (): void => {
+    void this.client?.request("settings/write", { lang: lang() }).catch(() => {}); // прежний демон языка не знает
+  };
 
   settings = (): Promise<AppSettings> => this.need().request("settings/read", {});
 

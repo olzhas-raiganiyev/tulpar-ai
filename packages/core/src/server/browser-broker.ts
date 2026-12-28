@@ -6,6 +6,7 @@ import {
   isClientMethod,
   parseClientParams,
   ServerRequests,
+  say,
 } from "@harness/protocol";
 import type { ServerTransport } from "./rpc-server.js";
 
@@ -45,14 +46,18 @@ export class BrowserBroker implements BrowserHost {
 
   attach(peer: BrowserPeer): void {
     if (this.peer === peer) return;
-    if (this.peer) this.detach(this.peer, "страницы перешли в другое окно");
+    if (this.peer)
+      this.detach(this.peer, say("страницы перешли в другое окно", "the pages moved to another window"));
     this.peer = peer;
   }
 
-  detach(peer: BrowserPeer, reason = "приложение закрыто"): void {
+  detach(peer: BrowserPeer, reason = say("приложение закрыто", "the app is closed")): void {
     if (this.peer !== peer) return;
     this.peer = undefined;
-    for (const p of [...this.pending.values()]) p.reject(new BrowserError(`Браузер недоступен: ${reason}`));
+    for (const p of [...this.pending.values()])
+      p.reject(
+        new BrowserError(say(`Браузер недоступен: ${reason}`, `The browser is unavailable: ${reason}`)),
+      );
     for (const tab of [...this.tabs]) this.emit({ tab, name: "Host.closed", params: { reason } });
   }
 
@@ -66,12 +71,15 @@ export class BrowserBroker implements BrowserHost {
     if (!p || p.peer !== peer) return;
     if (error !== undefined) {
       const message = (error as { message?: unknown } | null)?.message;
-      p.reject(new Error(typeof message === "string" ? message : "Ошибка браузера"));
+      p.reject(new Error(typeof message === "string" ? message : say("Ошибка браузера", "Browser error")));
       return;
     }
     const r = ServerRequests[p.method].result.safeParse(result);
     if (r.success) p.resolve(r.data);
-    else p.reject(new Error(`Неверный ответ браузера на ${p.method}`));
+    else
+      p.reject(
+        new Error(say(`Неверный ответ браузера на ${p.method}`, `Invalid browser reply to ${p.method}`)),
+      );
   }
 
   onEvent(listener: (e: BrowserEvent) => void): () => void {
@@ -130,8 +138,14 @@ export class BrowserBroker implements BrowserHost {
     { signal, timeoutMs = DEFAULT_TIMEOUT_MS }: Pick<SendOptions, "signal" | "timeoutMs">,
   ): Promise<unknown> {
     const peer = this.peer;
-    if (signal?.aborted) return Promise.reject(new DOMException("Прервано", "AbortError"));
-    if (!peer) return Promise.reject(new BrowserError("Браузер недоступен: приложение закрыто"));
+    if (signal?.aborted)
+      return Promise.reject(new DOMException(say("Прервано", "Interrupted"), "AbortError"));
+    if (!peer)
+      return Promise.reject(
+        new BrowserError(
+          say("Браузер недоступен: приложение закрыто", "The browser is unavailable: the app is closed"),
+        ),
+      );
     const requestId = `brw_${this.nextId++}`;
     return new Promise((resolve, reject) => {
       const end = (fn: () => void) => {
@@ -140,10 +154,19 @@ export class BrowserBroker implements BrowserHost {
         signal?.removeEventListener("abort", stop);
         fn();
       };
-      const stop = () => end(() => reject(new DOMException("Прервано", "AbortError")));
+      const stop = () => end(() => reject(new DOMException(say("Прервано", "Interrupted"), "AbortError")));
       const timer = setTimeout(
         () =>
-          end(() => reject(new BrowserError(`Страница не ответила за ${Math.round(timeoutMs / 1000)} с`))),
+          end(() =>
+            reject(
+              new BrowserError(
+                say(
+                  `Страница не ответила за ${Math.round(timeoutMs / 1000)} с`,
+                  `The page did not respond in ${Math.round(timeoutMs / 1000)} s`,
+                ),
+              ),
+            ),
+          ),
         timeoutMs,
       );
       signal?.addEventListener("abort", stop, { once: true });
@@ -194,7 +217,10 @@ export function browserOnlyServer(broker: BrowserBroker): { connect(t: ServerTra
         if (!known || !isClientMethod(msg.method)) {
           send({
             id: msg.id,
-            error: { code: ErrorCode.MethodNotFound, message: `Нет метода ${msg.method}` },
+            error: {
+              code: ErrorCode.MethodNotFound,
+              message: say(`Нет метода ${msg.method}`, `There is no method ${msg.method}`),
+            },
           });
           return;
         }

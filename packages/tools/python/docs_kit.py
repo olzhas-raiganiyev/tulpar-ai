@@ -9,6 +9,8 @@ import sys
 import zipfile
 from collections import Counter
 
+from say import say
+
 # ───────────────────────── замена текста: docx и pptx ─────────────────────────
 
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -50,7 +52,7 @@ def replace_text(doc, old, new):
     Обычный пробел в old совпадает и с неразрывным.
     """
     if not old:
-        raise ValueError("old пустой")
+        raise ValueError(say("old пустой", "old is empty"))
     from lxml import etree
 
     count = 0
@@ -139,7 +141,7 @@ def insert_row(ws, row, n=1):
                 if sheet is ws and c.hyperlink:
                     c.hyperlink.ref = c.coordinate
                 for ref in short:
-                    print(f"Проверь {sheet.title}!{c.coordinate}: диапазон {ref} не включает новую строку {row}")
+                    print(say(f"Проверь {sheet.title}!{c.coordinate}: диапазон {ref} не включает новую строку {row}", f"Check {sheet.title}!{c.coordinate}: the range {ref} does not include the new row {row}"))
     for scope in (ws.parent, *ws.parent.worksheets):
         for d in scope.defined_names.values():
             if d.attr_text:
@@ -203,24 +205,24 @@ def pdf_font():
                 pdfmetrics.registerFont(TTFont(name, path.format(k)))
             pdfmetrics.registerFontFamily("Doc", *names)
             return "Doc"
-    raise RuntimeError("Не нашёл шрифт с кириллицей (Arial или DejaVu Sans)")
+    raise RuntimeError(say("Не нашёл шрифт с кириллицей (Arial или DejaVu Sans)", "Found no font with Cyrillic letters (Arial or DejaVu Sans)"))
 
 
 # ───────────────────────── сверка: что изменилось и что потеряно ─────────────────────────
 
 KINDS = {
-    "media": "картинки",
-    "charts": "диаграммы",
-    "drawings": "рисунки",
-    "embeddings": "вложенные файлы",
-    "pivotTables": "сводные таблицы",
-    "slicers": "срезы",
-    "comments": "комментарии",
-    "header": "верхние колонтитулы",
-    "footer": "нижние колонтитулы",
-    "footnotes": "сноски",
-    "notesSlides": "заметки",
-    "vbaProject": "макросы",
+    "media": say("картинки", "pictures"),
+    "charts": say("диаграммы", "charts"),
+    "drawings": say("рисунки", "drawings"),
+    "embeddings": say("вложенные файлы", "embedded files"),
+    "pivotTables": say("сводные таблицы", "pivot tables"),
+    "slicers": say("срезы", "slicers"),
+    "comments": say("комментарии", "comments"),
+    "header": say("верхние колонтитулы", "headers"),
+    "footer": say("нижние колонтитулы", "footers"),
+    "footnotes": say("сноски", "footnotes"),
+    "notesSlides": say("заметки", "notes"),
+    "vbaProject": say("макросы", "macros"),
 }
 
 
@@ -242,19 +244,19 @@ def diff(before, after, limit=80):
     a, b = _kinds(before), _kinds(after)
     for k, title in KINDS.items():
         if b[k] < a[k]:
-            out.append(f"ПОТЕРЯНО: {title} — было {a[k]}, стало {b[k]}")
+            out.append(say(f"ПОТЕРЯНО: {title} — было {a[k]}, стало {b[k]}", f"LOST: {title} — were {a[k]}, now {b[k]}"))
     old, new = (read_document.main(p)["text"].splitlines() for p in (before, after))
     lines = [x for x in difflib.unified_diff(old, new, lineterm="", n=0) if not x.startswith(("---", "+++", "@@"))]
     out += lines[:limit]
     if len(lines) > limit:
-        out.append(f"… ещё строк: {len(lines) - limit}")
-    return "\n".join(out) or "Текст не изменился, части файла на месте."
+        out.append(say(f"… ещё строк: {len(lines) - limit}", f"… more lines: {len(lines) - limit}"))
+    return "\n".join(out) or say("Текст не изменился, части файла на месте.", "The text has not changed, all parts of the file are in place.")
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.argv[1] != "diff":
-        sys.exit("Пример: docpy -m docs_kit diff было.docx стало.docx")
+        sys.exit(say("Пример: docpy -m docs_kit diff было.docx стало.docx", "Example: docpy -m docs_kit diff before.docx after.docx"))
     try:
         print(diff(sys.argv[2], sys.argv[3]))
     except Exception as e:
-        sys.exit(f"Не удалось сравнить: {type(e).__name__}: {e}")
+        sys.exit(say(f"Не удалось сравнить: {type(e).__name__}: {e}", f"Could not compare: {type(e).__name__}: {e}"))

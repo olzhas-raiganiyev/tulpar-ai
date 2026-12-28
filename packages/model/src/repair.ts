@@ -1,3 +1,4 @@
+import { both, say } from "@harness/protocol/lang";
 import type { JsonSchema, ToolCall, ToolSchema } from "./types.js";
 
 /**
@@ -16,8 +17,10 @@ export interface TextToolCallResult {
   looksLikeCall: boolean;
 }
 
-export const REPAIR_NUDGE =
-  "Ты описал вызов инструмента текстом. Вызови инструмент настоящим вызовом (tool_calls), а не текстом.";
+export const REPAIR_NUDGE = both(
+  "Ты описал вызов инструмента текстом. Вызови инструмент настоящим вызовом (tool_calls), а не текстом.",
+  "You described a tool call in text. Call the tool with a real call (tool_calls), not with text.",
+);
 
 let seq = 0;
 const nextId = () => `repair_${Date.now().toString(36)}_${seq++}`;
@@ -128,11 +131,20 @@ export function validateToolArgs(call: ToolCall, tool: ToolSchema): ArgsCheck {
   } catch (e) {
     return {
       ok: false,
-      error: `Аргументы ${tool.name} — невалидный JSON (${(e as Error).message}). ${hint(tool)}`,
+      error: say(
+        `Аргументы ${tool.name} — невалидный JSON (${(e as Error).message}). ${hint(tool)}`,
+        `The arguments of ${tool.name} are not valid JSON (${(e as Error).message}). ${hint(tool)}`,
+      ),
     };
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, error: `Аргументы ${tool.name} должны быть JSON-объектом. ${hint(tool)}` };
+    return {
+      ok: false,
+      error: say(
+        `Аргументы ${tool.name} должны быть JSON-объектом. ${hint(tool)}`,
+        `The arguments of ${tool.name} must be a JSON object. ${hint(tool)}`,
+      ),
+    };
   }
   const args = parsed as Record<string, unknown>;
   const schema = tool.parameters as { required?: string[]; properties?: Record<string, JsonSchema> };
@@ -140,13 +152,22 @@ export function validateToolArgs(call: ToolCall, tool: ToolSchema): ArgsCheck {
   if (missing.length) {
     return {
       ok: false,
-      error: `Не хватает аргументов ${missing.join(", ")} для ${tool.name}. ${hint(tool)}`,
+      error: say(
+        `Не хватает аргументов ${missing.join(", ")} для ${tool.name}. ${hint(tool)}`,
+        `The arguments ${missing.join(", ")} are missing for ${tool.name}. ${hint(tool)}`,
+      ),
     };
   }
   for (const [key, value] of Object.entries(args)) {
     const expected = schema.properties?.[key]?.type;
     if (typeof expected === "string" && !matchesType(value, expected)) {
-      return { ok: false, error: `Аргумент ${key} у ${tool.name} должен быть ${expected}. ${hint(tool)}` };
+      return {
+        ok: false,
+        error: say(
+          `Аргумент ${key} у ${tool.name} должен быть ${expected}. ${hint(tool)}`,
+          `The argument ${key} of ${tool.name} must be ${expected}. ${hint(tool)}`,
+        ),
+      };
     }
   }
   return { ok: true, args };
@@ -172,8 +193,10 @@ function matchesType(v: unknown, t: string): boolean {
 }
 
 function hint(tool: ToolSchema): string {
-  const ex = tool.description.split("Пример:")[1]?.trim();
-  if (ex) return `Пример: ${ex}`;
+  const ex = tool.description.split(/(?:Пример|Example):/)[1]?.trim();
+  if (ex) return say(`Пример: ${ex}`, `Example: ${ex}`);
   const req = (tool.parameters as { required?: string[] }).required ?? [];
-  return req.length ? `Обязательные поля: ${req.join(", ")}.` : "";
+  return req.length
+    ? say(`Обязательные поля: ${req.join(", ")}.`, `Required fields: ${req.join(", ")}.`)
+    : "";
 }

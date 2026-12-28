@@ -49,7 +49,8 @@ export interface Kept {
   secret: (el: Element) => boolean;
 }
 
-export function readPage(first: number, reading = false): FrameRead {
+export function readPage(first: number, reading = false, en = false): FrameRead {
+  const say = (ru: string, other: string) => (en ? other : ru);
   interface Out {
     lines: Line[];
     text: string;
@@ -165,7 +166,7 @@ export function readPage(first: number, reading = false): FrameRead {
     const hints = `${el.getAttribute("autocomplete") ?? ""} ${el.getAttribute("name") ?? ""} ${el.id} ${fieldName(el)}`;
     return (
       /\bcc-|one-time-code|(current|new)-password/i.test(hints) ||
-      /card.?(num|no\b)|\bcvv|\bcvc|\bcsc\b|номер карты|код (из|с) (смс|sms|карты)|срок действия карты|парол|пин-?код/i.test(
+      /card.?(num|no\b)|\bcvv|\bcvc|\bcsc\b|номер карты|код (из|с) (смс|sms|карты)|срок действия карты|парол|пин-?код|passcode|pin.?code|(security|verification|sms|confirmation).?code|expir(y|ation).?date|\bssn\b|social.?security/i.test(
         hints,
       )
     );
@@ -307,7 +308,8 @@ export function readPage(first: number, reading = false): FrameRead {
       const all = [...(el as HTMLSelectElement).options];
       const now = all.filter((o) => o.selected).map((o) => squash(o.text));
       const list = all.slice(0, 40).map((o) => squash(o.text));
-      const more = all.length > list.length ? `; … всего ${all.length}` : "";
+      const more =
+        all.length > list.length ? say(`; … всего ${all.length}`, `; … ${all.length} in total`) : "";
       return `${head("select")} = ${quote(secret(el) && now.length ? "•••" : now.join(", "))}${states(el)} {${list.join("; ")}${more}}`;
     }
     if (role === "file") return `${head("file")}${states(el)}`;
@@ -433,7 +435,11 @@ export function readPage(first: number, reading = false): FrameRead {
       ) {
         if (role === "button") {
           const b = el as HTMLInputElement;
-          const name = ariaName(el) || b.value || b.alt || (b.type === "reset" ? "Сбросить" : "Отправить");
+          const name =
+            ariaName(el) ||
+            b.value ||
+            b.alt ||
+            (b.type === "reset" ? say("Сбросить", "Reset") : say("Отправить", "Submit"));
           o.text += ` button ${quote(name)}${mark(el)}${states(el)} `;
         } else o.text += ` ${control(el, role)} `;
         return;
@@ -471,7 +477,8 @@ export function readPage(first: number, reading = false): FrameRead {
         if (role === "link" && reading) {
           const to = address(el);
           o.text += to ? ` [${name}](${to})` : ` ${text}`;
-        } else if (role === "link") o.text += ` [${name || "без текста"}](${mark(el).trim()})`;
+        } else if (role === "link")
+          o.text += ` [${name || say("без текста", "no text")}](${mark(el).trim()})`;
         else if (role !== "clickable" || (name && name.length <= 300))
           o.text += ` ${role} ${quote(name)}${mark(el)}${states(el)} `;
         else if (content.lines.length === 1) o.text += text;

@@ -10,7 +10,7 @@ import {
   type ReasoningEffort,
   unloadModel,
 } from "@harness/model";
-import { type ModelState, modelName } from "@harness/protocol";
+import { type ModelState, modelName, say } from "@harness/protocol";
 
 /** Модель, с которой ядро работает прямо сейчас, и всё, что от неё зависит. */
 export interface ActiveModel {
@@ -116,14 +116,23 @@ export class Models {
     if (ids.includes(key)) return key;
     if (ids[0]) return ids[0];
     throw new ModelNotLoadedError(
-      `Модель ${modelName(key)} выгрузили из LM Studio. Отправь сообщение ещё раз: я возьму ту, что загружена.`,
+      say(
+        `Модель ${modelName(key)} выгрузили из LM Studio. Отправь сообщение ещё раз: я возьму ту, что загружена.`,
+        `The model ${modelName(key)} was unloaded from LM Studio. Send the message again: I will use the one that is loaded.`,
+      ),
     );
   };
 
   /** Начать работать с моделью. Не загружена — выгрузить нынешнюю и загрузить её: вместе не поместятся. */
   use(key: string): void {
-    if (this.o.pinned) throw new Error(`Ядро запущено с --model ${this.o.pinned}: сменить модель нельзя`);
-    if (this.work) throw new Error("Модель уже переключается");
+    if (this.o.pinned)
+      throw new Error(
+        say(
+          `Ядро запущено с --model ${this.o.pinned}: сменить модель нельзя`,
+          `The core was started with --model ${this.o.pinned}: the model cannot be changed`,
+        ),
+      );
+    if (this.work) throw new Error(say("Модель уже переключается", "The model is already being switched"));
     this.problem = undefined;
     this.work = this.switchTo(key)
       .catch((e) => (e as Error).message)
@@ -131,7 +140,11 @@ export class Models {
         this.loading = undefined;
         this.work = undefined;
         await this.resolve().catch(() => {});
-        if (failed) this.problem = `Не удалось переключиться на ${modelName(key)}. ${failed}`;
+        if (failed)
+          this.problem = say(
+            `Не удалось переключиться на ${modelName(key)}. ${failed}`,
+            `Could not switch to ${modelName(key)}. ${failed}`,
+          );
         this.changed();
       });
   }
@@ -159,7 +172,7 @@ export class Models {
     const d = await this.discover();
     this.list = d.models;
     const m = this.find(d, key);
-    if (!m) throw new Error("Такой модели в LM Studio нет.");
+    if (!m) throw new Error(say("Такой модели в LM Studio нет.", "LM Studio has no such model."));
     if (m.loaded.length === 0) {
       this.loading = key;
       this.active = null;
@@ -212,8 +225,14 @@ export class Models {
     const { pinned } = this.o;
     const loaded = d.models.filter((m) => m.type === "llm" && m.loaded.length > 0).map((m) => m.key);
     if (pinned)
-      return `Модель ${pinned} не загружена в LM Studio${loaded.length ? ` (загружена ${loaded.join(", ")})` : ""}. Сам я модели не загружаю: загрузи её там.`;
-    return "В LM Studio не загружена ни одна модель. Загрузи её там или выбери внизу слева.";
+      return say(
+        `Модель ${pinned} не загружена в LM Studio${loaded.length ? ` (загружена ${loaded.join(", ")})` : ""}. Сам я модели не загружаю: загрузи её там.`,
+        `The model ${pinned} is not loaded in LM Studio${loaded.length ? ` (loaded: ${loaded.join(", ")})` : ""}. I do not load models myself: load it there.`,
+      );
+    return say(
+      "В LM Studio не загружена ни одна модель. Загрузи её там или выбери внизу слева.",
+      "No model is loaded in LM Studio. Load one there or choose it at the bottom left.",
+    );
   }
 
   private changed(): void {

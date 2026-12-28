@@ -1,3 +1,4 @@
+import { both, say } from "@harness/protocol/lang";
 import { z } from "zod";
 import { defineTool } from "../define.js";
 import { runCommand } from "../exec.js";
@@ -7,20 +8,22 @@ const MAX_TIMEOUT_MS = 600_000;
 
 export const bash = defineTool({
   name: "bash",
-  description:
+  description: both(
     "Выполнить команду bash в рабочей папке. Песочница: сеть закрыта, запись только в рабочую папку. " +
-    "Каждый вызов — новый shell (cd между вызовами не сохраняется). Файлы читай read_file, ищи grep/glob. " +
-    'Пример: {"command": "python3 -m pytest -q"}. Пример с таймаутом: {"command": "npm test", "timeout_ms": 300000}',
+      "Каждый вызов — новый shell (cd между вызовами не сохраняется). Файлы читай read_file, ищи grep/glob. " +
+      'Пример: {"command": "python3 -m pytest -q"}. Пример с таймаутом: {"command": "npm test", "timeout_ms": 300000}',
+    'Run a bash command in the working folder. Sandbox: the network is closed, writing is allowed only in the working folder. Each call is a new shell (cd is not kept between calls). Read files with read_file, search with grep/glob. Example: {"command": "python3 -m pytest -q"}. Example with a timeout: {"command": "npm test", "timeout_ms": 300000}',
+  ),
   params: z
     .object({
-      command: z.string().min(1).describe("Команда bash"),
+      command: z.string().min(1).describe(both("Команда bash", "The bash command")),
       timeout_ms: z
         .number()
         .int()
         .min(1000)
         .max(MAX_TIMEOUT_MS)
         .optional()
-        .describe("Таймаут, мс (по умолчанию 120000)"),
+        .describe(both("Таймаут, мс (по умолчанию 120000)", "Timeout, ms (120000 by default)")),
     })
     .strict(),
   example: { command: "ls -la" },
@@ -38,9 +41,17 @@ export const bash = defineTool({
       onOutput: env.onOutput,
     });
     const head = r.timedOut
-      ? `exit=${r.code} (прервано по таймауту ${Math.round(timeout / 1000)} с)`
+      ? say(
+          `exit=${r.code} (прервано по таймауту ${Math.round(timeout / 1000)} с)`,
+          `exit=${r.code} (stopped by the timeout of ${Math.round(timeout / 1000)} s)`,
+        )
       : `exit=${r.code}`;
-    const tail = r.dropped ? `\n… [ещё ${r.dropped} символов вывода не сохранено]` : "";
+    const tail = r.dropped
+      ? say(
+          `\n… [ещё ${r.dropped} символов вывода не сохранено]`,
+          `\n… [${r.dropped} more characters of output were not kept]`,
+        )
+      : "";
     // без песочницы сеть не закрыта: ошибка — настоящая
     const note = env.sandbox.kind === "none" ? "" : networkNote(args.command, r, env.web === true);
     return {

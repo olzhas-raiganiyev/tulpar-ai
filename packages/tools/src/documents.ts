@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { both, inLang, lang, say } from "@harness/protocol/lang";
 import { DEFAULT_OUTPUT_LIMIT } from "./truncate.js";
 import { type RawImage, ToolError, type ToolOutcome } from "./types.js";
 
@@ -31,7 +32,12 @@ export function documentsProject(): string {
     const dir = fileURLToPath(new URL(rel, import.meta.url));
     if (existsSync(join(dir, "read_document.py"))) return dir;
   }
-  throw new Error("Нет скрипта чтения документов (python/read_document.py)");
+  throw new Error(
+    say(
+      "Нет скрипта чтения документов (python/read_document.py)",
+      "The document reading script is missing (python/read_document.py)",
+    ),
+  );
 }
 
 export const envPython = (envDir: string) => join(envDir, "bin", "python");
@@ -46,9 +52,11 @@ export const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 export function docpyEnv(envDir: string): Record<string, string> {
   const python = shellQuote(envPython(envDir));
   return {
-    "BASH_FUNC_docpy%%":
+    "BASH_FUNC_docpy%%": say(
       `() { if [ -x ${python} ]; then PYTHONPATH=${shellQuote(documentsProject())} ${python} "$@"; ` +
-      `else echo 'Работа с документами не установлена. Попроси пользователя выполнить в терминале: harness docs install' >&2; return 127; fi; }`,
+        `else echo 'Работа с документами не установлена. Попроси пользователя выполнить в терминале: harness docs install' >&2; return 127; fi; }`,
+      `() { if [ -x ${python} ]; then PYTHONPATH=${shellQuote(documentsProject())} ${python} "$@"; else echo 'Working with documents is not installed. Ask the user to run in the terminal: harness docs install' >&2; return 127; fi; }`,
+    ),
   };
 }
 
@@ -113,12 +121,22 @@ export interface PageImage extends RawImage {
 const cache = new Map<string, Promise<{ answer: Answer; lines: string[]; scans: Map<number, number> }>>();
 const CACHE_SIZE = 4;
 
+/** Язык ответов помощников на Python (`python/say.py`). */
+export const langEnv = (): Record<string, string> => (lang() === "ru" ? {} : { HARNESS_LANG: lang() });
+
 function script<T>(envDir: string, args: string[]): Promise<T> {
   return new Promise((resolve, reject) => {
     execFile(
       envPython(envDir),
       ["-I", "-B", join(documentsProject(), "read_document.py"), ...args],
-      { cwd: "/", timeout: TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: MAX_ANSWER, encoding: "utf8" },
+      {
+        cwd: "/",
+        env: { ...process.env, ...langEnv() },
+        timeout: TIMEOUT_MS,
+        killSignal: "SIGKILL",
+        maxBuffer: MAX_ANSWER,
+        encoding: "utf8",
+      },
       (err, stdout, stderr) => {
         let answer: T & { error?: string };
         try {
@@ -128,8 +146,14 @@ function script<T>(envDir: string, args: string[]): Promise<T> {
           // SIGXCPU — предел процессорного времени внутри скрипта
           const slow = e?.killed || e?.signal === "SIGXCPU" || e?.signal === "SIGKILL";
           const why = slow
-            ? "Документ слишком сложный: не прочитан за отведённое время."
-            : `Не удалось прочитать документ: ${(stderr || e?.message || "нет ответа").trim().slice(-300)}`;
+            ? say(
+                "Документ слишком сложный: не прочитан за отведённое время.",
+                "The document is too complex: it was not read in the time allowed.",
+              )
+            : say(
+                `Не удалось прочитать документ: ${(stderr || e?.message || "нет ответа").trim().slice(-300)}`,
+                `Could not read the document: ${(stderr || e?.message || "no reply").trim().slice(-300)}`,
+              );
           return reject(new ToolError(why));
         }
         if (answer.error !== undefined) return reject(new ToolError(answer.error));
@@ -162,14 +186,22 @@ export interface SourceFile {
 export function checkSource(file: SourceFile, envDir: string | undefined, what: string): string {
   if (!envDir || !existsSync(envPython(envDir)))
     throw new ToolError(
-      `${what} не установлено. Попроси пользователя выполнить в терминале: harness docs install`,
+      say(
+        `${what} не установлено. Попроси пользователя выполнить в терминале: harness docs install`,
+        `${what} is not installed. Ask the user to run in the terminal: harness docs install`,
+      ),
     );
   if (file.size > MAX_FILE)
-    throw new ToolError(`Файл слишком большой: ${file.size} байт, предел ${MAX_FILE}.`);
+    throw new ToolError(
+      say(
+        `Файл слишком большой: ${file.size} байт, предел ${MAX_FILE}.`,
+        `The file is too large: ${file.size} bytes, the limit is ${MAX_FILE}.`,
+      ),
+    );
   return envDir;
 }
 
-export const NO_VISION = "Текущая модель не видит картинок.";
+export const NO_VISION = both("Текущая модель не видит картинок.", "The current model cannot see images.");
 
 /** Картинка → модель (P4-03): уменьшенная копия в rawImages, в тексте — имя и размеры. */
 export async function readImage(
@@ -178,16 +210,30 @@ export async function readImage(
   vision: boolean,
 ): Promise<ToolOutcome> {
   if (!vision)
-    throw new ToolError(`${NO_VISION} Скажи об этом пользователю: нужна модель с поддержкой изображений.`);
-  const env = checkSource(file, envDir, "Чтение картинок");
+    throw new ToolError(
+      say(
+        `${NO_VISION} Скажи об этом пользователю: нужна модель с поддержкой изображений.`,
+        `${inLang(NO_VISION)} Tell the user: a model with image support is needed.`,
+      ),
+    );
+  const env = checkSource(file, envDir, say("Чтение картинок", "Reading images"));
   const { images } = await script<{ images: PageImage[] }>(env, [file.path, "--images"]);
   const im = images[0];
-  if (!im) throw new ToolError("Не удалось прочитать картинку.");
+  if (!im) throw new ToolError(say("Не удалось прочитать картинку.", "Could not read the image."));
   const [w, h] = im.source ?? [im.width, im.height];
-  const small = w !== im.width || h !== im.height ? `, показана уменьшенной до ${im.width}×${im.height}` : "";
-  const frames = (im.frames ?? 1) > 1 ? `, кадр 1 из ${im.frames}` : "";
+  const small =
+    w !== im.width || h !== im.height
+      ? say(
+          `, показана уменьшенной до ${im.width}×${im.height}`,
+          `, shown reduced to ${im.width}×${im.height}`,
+        )
+      : "";
+  const frames = (im.frames ?? 1) > 1 ? say(`, кадр 1 из ${im.frames}`, `, frame 1 of ${im.frames}`) : "";
   return {
-    content: `[Картинка ${basename(file.path)}, ${w}×${h}${small}${frames}]`,
+    content: say(
+      `[Картинка ${basename(file.path)}, ${w}×${h}${small}${frames}]`,
+      `[Image ${basename(file.path)}, ${w}×${h}${small}${frames}]`,
+    ),
     metadata: { path: file.shown, image: { width: w, height: h } },
     rawImages: [{ data: im.data, width: im.width, height: im.height }],
   };
@@ -205,7 +251,11 @@ export function wrapLine(line: string, width = WRAP): string[] {
   return [...out, rest];
 }
 
-const UNITS: Record<string, string> = { PDF: "страниц", Excel: "листов", PowerPoint: "слайдов" };
+const UNITS: Record<string, string> = {
+  PDF: both("страниц", "pages"),
+  Excel: both("листов", "sheets"),
+  PowerPoint: both("слайдов", "slides"),
+};
 
 export async function readDocument(
   file: SourceFile,
@@ -213,8 +263,8 @@ export async function readDocument(
   envDir: string | undefined,
   vision: boolean,
 ): Promise<ToolOutcome> {
-  const env = checkSource(file, envDir, "Чтение документов");
-  const key = `${file.path}\0${file.size}\0${file.mtimeMs}`;
+  const env = checkSource(file, envDir, say("Чтение документов", "Reading documents"));
+  const key = `${lang()}\0${file.path}\0${file.size}\0${file.mtimeMs}`;
   let entry = cache.get(key);
   if (!entry) {
     entry = script<Answer>(env, [file.path]).then(layout);
@@ -229,7 +279,13 @@ export async function readDocument(
   const { answer, lines, scans } = await entry;
   const total = lines.length;
   const start = range.offset;
-  if (start > total) throw new ToolError(`В документе ${total} строк, offset=${start} за концом.`);
+  if (start > total)
+    throw new ToolError(
+      say(
+        `В документе ${total} строк, offset=${start} за концом.`,
+        `The document has ${total} lines, offset=${start} is past the end.`,
+      ),
+    );
   const width = String(Math.min(total, start + range.limit - 1)).length;
   const body: string[] = [];
   const pages: number[] = [];
@@ -253,12 +309,26 @@ export async function readDocument(
   const shown = !pages.length
     ? ""
     : vision
-      ? `\n[Ниже картинками — страницы: ${pages.join(", ")}]`
-      : `\n[Страницы ${pages.join(", ")} — сканы. ${NO_VISION}]`;
-  const unit = UNITS[answer.kind];
-  const head = `[${answer.kind}${unit ? `, ${unit}: ${answer.count}` : ""}, строк текста: ${total}]`;
+      ? say(
+          `\n[Ниже картинками — страницы: ${pages.join(", ")}]`,
+          `\n[Pages as images below: ${pages.join(", ")}]`,
+        )
+      : say(
+          `\n[Страницы ${pages.join(", ")} — сканы. ${NO_VISION}]`,
+          `\n[Pages ${pages.join(", ")} are scans. ${inLang(NO_VISION)}]`,
+        );
+  const unit = inLang(UNITS[answer.kind] ?? "");
+  const head = say(
+    `[${answer.kind}${unit ? `, ${unit}: ${answer.count}` : ""}, строк текста: ${total}]`,
+    `[${answer.kind}${unit ? `, ${unit}: ${answer.count}` : ""}, lines of text: ${total}]`,
+  );
   const more =
-    end < total ? `\n… показаны строки ${start}–${end} из ${total}. Дальше: offset=${end + 1}` : "";
+    end < total
+      ? say(
+          `\n… показаны строки ${start}–${end} из ${total}. Дальше: offset=${end + 1}`,
+          `\n… lines ${start}–${end} of ${total} are shown. To continue: offset=${end + 1}`,
+        )
+      : "";
   return {
     content: `${head}\n${body.join("\n")}${shown}${more}`,
     metadata: {
@@ -276,6 +346,9 @@ export async function readDocument(
 
 export function oldOfficeHint(path: string): string | null {
   return OLD_OFFICE.has(extname(path).toLowerCase())
-    ? "Старый формат Office (.doc, .xls, .ppt) не читается. Попроси пользователя пересохранить файл в .docx, .xlsx или .pptx."
+    ? say(
+        "Старый формат Office (.doc, .xls, .ppt) не читается. Попроси пользователя пересохранить файл в .docx, .xlsx или .pptx.",
+        "The old Office format (.doc, .xls, .ppt) cannot be read. Ask the user to save the file again as .docx, .xlsx or .pptx.",
+      )
     : null;
 }

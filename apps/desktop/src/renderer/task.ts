@@ -28,7 +28,9 @@ export function taskView(item: Extract<Item, { type: "toolCall" }>, liveOutput: 
   const trace = saved ?? live;
   const content = item.content ?? "";
   // не надпись: первую строку отчёта пишет ядро
-  const report = content.startsWith("Отчёт субагента") ? content.slice(content.indexOf("\n") + 1) : content;
+  const report = /^(?:Отчёт субагента|Report of the explore subagent)/.test(content)
+    ? content.slice(content.indexOf("\n") + 1)
+    : content;
   const meta =
     item.status === "running" || item.status === "pending"
       ? tr.work.helperLive(trace.length)

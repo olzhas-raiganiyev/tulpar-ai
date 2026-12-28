@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
+import { say } from "@harness/protocol";
 
 /**
  * git worktree на тред (P2-09, D-056). Тред получает свою ветку `harness/<название>-<id>` и папку
@@ -45,12 +46,19 @@ export class Worktrees {
   /** Новый worktree от текущего HEAD репозитория, в котором лежит `cwd`. */
   async create(cwd: string, label: string): Promise<WorktreeInfo> {
     const top = await this.git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => {
-      throw new WorktreeError(`Папка не в git-репозитории: ${cwd}`);
+      throw new WorktreeError(
+        say(`Папка не в git-репозитории: ${cwd}`, `The folder is not in a git repository: ${cwd}`),
+      );
     });
     const repo = realpathSync(top.trim());
     const baseCommit = (
       await this.git(repo, ["rev-parse", "--verify", "HEAD"]).catch(() => {
-        throw new WorktreeError("В репозитории ещё нет коммитов: worktree создать не из чего");
+        throw new WorktreeError(
+          say(
+            "В репозитории ещё нет коммитов: worktree создать не из чего",
+            "The repository has no commits yet: there is nothing to create a worktree from",
+          ),
+        );
       })
     ).trim();
     const baseBranch =
@@ -92,12 +100,18 @@ export class Worktrees {
    * изменений; конфликт — слияние отменяется, ничего не удаляется.
    */
   async merge(info: WorktreeInfo, message: string): Promise<{ into: string; commits: number }> {
-    if (info.state !== "active") throw new WorktreeError(`Worktree уже ${info.state}`);
+    if (info.state !== "active")
+      throw new WorktreeError(say(`Worktree уже ${info.state}`, `The worktree is already ${info.state}`));
     const st = await this.status(info);
     if (st.changed > 0) {
       await this.git(info.path, ["add", "-A"]);
       await this.git(info.path, ["commit", "-q", "-m", message]).catch((e: Error) => {
-        throw new WorktreeError(`Не удалось закоммитить изменения в ветке ${info.branch}: ${e.message}`);
+        throw new WorktreeError(
+          say(
+            `Не удалось закоммитить изменения в ветке ${info.branch}: ${e.message}`,
+            `Could not commit the changes in the branch ${info.branch}: ${e.message}`,
+          ),
+        );
       });
     }
     const commits =
@@ -105,12 +119,21 @@ export class Worktrees {
     const into = (
       await this.git(info.repo, ["symbolic-ref", "--short", "-q", "HEAD"]).catch(() => "")
     ).trim();
-    if (!into) throw new WorktreeError("Основная папка в detached HEAD: переключи её на ветку и повтори");
+    if (!into)
+      throw new WorktreeError(
+        say(
+          "Основная папка в detached HEAD: переключи её на ветку и повтори",
+          "The main folder is in detached HEAD: switch it to a branch and try again",
+        ),
+      );
     if (commits > 0) {
       const dirty = (await this.git(info.repo, ["status", "--porcelain"])).trim();
       if (dirty) {
         throw new WorktreeError(
-          `В основной папке ${info.repo} есть незакоммиченные изменения — закоммить или убери их, потом слей`,
+          say(
+            `В основной папке ${info.repo} есть незакоммиченные изменения — закоммить или убери их, потом слей`,
+            `The main folder ${info.repo} has uncommitted changes; commit or remove them, then merge`,
+          ),
         );
       }
       try {
@@ -124,8 +147,11 @@ export class Worktrees {
         await this.git(info.repo, ["merge", "--abort"]).catch(() => {});
         throw new WorktreeError(
           conflicts.length
-            ? `Конфликт при слиянии в ${into}: ${conflicts.join(", ")}. Слияние отменено, ветка ${info.branch} на месте`
-            : `Слияние не удалось: ${(e as Error).message}`,
+            ? say(
+                `Конфликт при слиянии в ${into}: ${conflicts.join(", ")}. Слияние отменено, ветка ${info.branch} на месте`,
+                `Conflict when merging into ${into}: ${conflicts.join(", ")}. The merge was cancelled, the branch ${info.branch} is intact`,
+              )
+            : say(`Слияние не удалось: ${(e as Error).message}`, `The merge failed: ${(e as Error).message}`),
         );
       }
     }
@@ -135,7 +161,8 @@ export class Worktrees {
 
   /** Удалить worktree и его ветку (несохранённое в ветке пропадёт). */
   async remove(info: WorktreeInfo): Promise<void> {
-    if (info.state !== "active") throw new WorktreeError(`Worktree уже ${info.state}`);
+    if (info.state !== "active")
+      throw new WorktreeError(say(`Worktree уже ${info.state}`, `The worktree is already ${info.state}`));
     await this.drop(info);
   }
 
@@ -160,7 +187,9 @@ export class Worktrees {
             const code = (error as NodeJS.ErrnoException).code;
             fail(
               new WorktreeError(
-                code === "ENOENT" ? "git не найден" : `git ${args[0]}: ${stderr.trim() || error.message}`,
+                code === "ENOENT"
+                  ? say("git не найден", "git not found")
+                  : `git ${args[0]}: ${stderr.trim() || error.message}`,
               ),
             );
           } else ok(stdout);

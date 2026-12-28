@@ -149,6 +149,7 @@ await bundle(workerEntry, "main.js");
 // чтение документов: скрипт и lock-файл; само окружение ставит `harness docs install` (P4-02)
 for (const f of [
   "read_document.py",
+  "say.py",
   "docs_kit.py",
   "transcribe.py",
   "dictate.py",

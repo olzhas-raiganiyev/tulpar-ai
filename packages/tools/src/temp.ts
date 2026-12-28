@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { say } from "@harness/protocol/lang";
 
 /**
  * Временные папки агента (BUG-022, D-062): своя пара на тред вместо общих T и C пользователя.
@@ -31,7 +32,7 @@ function baseDirs(): { temp: string; cache: string } {
   const conf = (name: string) =>
     realpathSync(execFileSync("/usr/bin/getconf", [name], { encoding: "utf8" }).trim());
   try {
-    if (process.platform !== "darwin") throw new Error("только macOS");
+    if (process.platform !== "darwin") throw new Error(say("только macOS", "macOS only"));
     bases = { temp: conf("DARWIN_USER_TEMP_DIR"), cache: conf("DARWIN_USER_CACHE_DIR") };
   } catch {
     const t = realpathSync(tmpdir());

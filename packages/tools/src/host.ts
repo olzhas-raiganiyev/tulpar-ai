@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApprovalAction } from "@harness/protocol";
+import { say } from "@harness/protocol/lang";
 import { isAudio, readAudio } from "./audio.js";
 import { describeIssues, type ToolDef, toolSchema } from "./define.js";
 import { imageTokens, isDocument } from "./documents.js";
@@ -132,7 +133,10 @@ export function createToolHost(opts: ToolHostOptions = {}): ToolHostHandle {
       const def = byName.get(call.name);
       if (!def) {
         return {
-          content: `Нет инструмента «${call.name}». Доступны: ${[...byName.keys()].join(", ")}.`,
+          content: say(
+            `Нет инструмента «${call.name}». Доступны: ${[...byName.keys()].join(", ")}.`,
+            `There is no tool “${call.name}”. Available: ${[...byName.keys()].join(", ")}.`,
+          ),
           isError: true,
           metadata: { invalidArgs: true },
         };
@@ -196,8 +200,15 @@ export function createToolHost(opts: ToolHostOptions = {}): ToolHostHandle {
         if (ctx.signal.aborted) throw e;
         if (e instanceof ToolError) return { content: e.message, isError: true };
         const err = e as NodeJS.ErrnoException;
-        const code = err.code === "EACCES" || err.code === "EPERM" ? " (нет прав)" : "";
-        return { content: `Ошибка ${call.name}${code}: ${err.message}`, isError: true };
+        const code =
+          err.code === "EACCES" || err.code === "EPERM" ? say(" (нет прав)", " (no permission)") : "";
+        return {
+          content: say(
+            `Ошибка ${call.name}${code}: ${err.message}`,
+            `Error in ${call.name}${code}: ${err.message}`,
+          ),
+          isError: true,
+        };
       }
       const { rawImages, ...rest } = outcome;
       return {
@@ -251,5 +262,12 @@ async function fit(content: string, call: ToolInvocation, limit: number, spillDi
     `${call.name}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}.txt`,
   );
   await writeFile(file, content, "utf8");
-  return truncateToFit(content, limit, `\n[полный вывод: ${file} — читай read_file с offset]`);
+  return truncateToFit(
+    content,
+    limit,
+    say(
+      `\n[полный вывод: ${file} — читай read_file с offset]`,
+      `\n[full output: ${file}; read it with read_file and offset]`,
+    ),
+  );
 }

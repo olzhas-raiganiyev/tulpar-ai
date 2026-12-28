@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
-import { docpyBin, docpyEnv, documentsProject } from "./documents.js";
+import { say } from "@harness/protocol/lang";
+import { docpyBin, docpyEnv, documentsProject, langEnv } from "./documents.js";
 import type { Sandbox } from "./sandbox.js";
 import { type AgentTemp, agentTemp, agentTempEnv } from "./temp.js";
 
@@ -39,6 +40,7 @@ export const commandEnv = (temp: AgentTemp, documentsEnv?: string): Record<strin
   LC_ALL: "en_US.UTF-8",
   ...agentTempEnv(temp),
   ...(documentsEnv ? docpyEnv(documentsEnv) : {}),
+  ...langEnv(),
   PYTHONDONTWRITEBYTECODE: "1",
   TERM: "dumb",
   NO_COLOR: "1",
@@ -97,7 +99,7 @@ export async function runCommand(opts: CommandOptions): Promise<CommandResult> {
 
   const code = await new Promise<number>((resolve) => {
     child.on("error", (e) => {
-      output += `\nне удалось запустить: ${e.message}`;
+      output += say(`\nне удалось запустить: ${e.message}`, `\ncould not start: ${e.message}`);
       resolve(127);
     });
     child.on("close", (c, sig) => resolve(c ?? (sig ? 128 + signalNumber(sig) : 1)));

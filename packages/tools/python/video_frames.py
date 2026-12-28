@@ -14,6 +14,7 @@ from PIL import Image, ImageChops
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # ключ -I убирает папку скрипта из путей
 from read_document import encode  # noqa: E402
+from say import say  # noqa: E402
 
 MAX_HOURS = 4
 MAX_FRAMES = 30
@@ -46,7 +47,7 @@ def probe(path, ffmpeg):
     )
     streams = [x for x in r.stderr.splitlines() if re.search(r"Stream #.*Video:", x)]
     if not streams and not re.search(r"Stream #.*Audio:", r.stderr):
-        raise Refused("Файл повреждён или это не видео.")
+        raise Refused(say("Файл повреждён или это не видео.", "The file is damaged or is not a video."))
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
     seconds = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 0
     return seconds, any("attached pic" not in x for x in streams)
@@ -70,7 +71,7 @@ def samples(path, ffmpeg, seconds):
     while len(data := child.stdout.read(W * H)) == W * H:
         out.append((len(out) / fps, Image.frombytes("L", (W, H), data)))
         if len(out) % 600 == 0:
-            print(f"Просмотрено {clock(out[-1][0])} из {clock(seconds)}", flush=True)
+            print(say(f"Просмотрено {clock(out[-1][0])} из {clock(seconds)}", f"Viewed {clock(out[-1][0])} of {clock(seconds)}"), flush=True)
         if len(out) > 2 * SAMPLES:
             child.kill()
             break
@@ -128,16 +129,16 @@ def frame(path, ffmpeg, at, seconds):
 def main(path, ffmpeg):
     seconds, moving = probe(path, ffmpeg)
     if seconds > MAX_HOURS * 3600:
-        raise Refused(f"Видео длиннее {MAX_HOURS} часов. Раздели его на части через ffmpeg.")
+        raise Refused(say(f"Видео длиннее {MAX_HOURS} часов. Раздели его на части через ffmpeg.", f"The video is longer than {MAX_HOURS} hours. Split it into parts with ffmpeg."))
     if not moving:
         return {"duration": seconds, "frames": [], "skipped": False}
-    print(f"Длительность {clock(seconds)}, выбираю кадры…", flush=True)
+    print(say(f"Длительность {clock(seconds)}, выбираю кадры…", f"Length {clock(seconds)}, choosing frames…"), flush=True)
     shots = samples(path, ffmpeg, seconds)
     if not shots:
-        raise Refused("Файл повреждён: в видео нет кадров.")
+        raise Refused(say("Файл повреждён: в видео нет кадров.", "The file is damaged: the video has no frames."))
     times, skipped = scenes(shots)
     frames = [f for t in times if (f := frame(path, ffmpeg, t, seconds))]
-    print(f"Кадров: {len(frames)}", flush=True)
+    print(say(f"Кадров: {len(frames)}", f"Frames: {len(frames)}"), flush=True)
     return {"duration": seconds, "frames": frames, "skipped": skipped}
 
 

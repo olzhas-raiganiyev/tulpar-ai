@@ -3,6 +3,7 @@ import { createReadStream, existsSync, readFileSync, realpathSync, rmSync } from
 import { mkdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { say } from "@harness/protocol/lang";
 import { documentsProject, envPython, PAGE_CHARS, shellQuote, wrapLine } from "./documents.js";
 import { runCommand } from "./exec.js";
 import type { Sandbox } from "./sandbox.js";
@@ -111,8 +112,20 @@ export function transcriptLines(segments: [number, string][]): string[] {
 export async function mediaFile(raw: string, o: AudioOptions): Promise<{ path: string; key: string }> {
   const path = await o.ws.resolve(raw, "read");
   const st = await stat(path).catch(() => null);
-  if (!st?.isFile()) throw new ToolError(`Файл не найден: ${raw}. Найди его через glob или list_dir.`);
-  if (st.size > MAX_FILE) throw new ToolError(`Файл слишком большой: ${st.size} байт, предел ${MAX_FILE}.`);
+  if (!st?.isFile())
+    throw new ToolError(
+      say(
+        `Файл не найден: ${raw}. Найди его через glob или list_dir.`,
+        `File not found: ${raw}. Find it with glob or list_dir.`,
+      ),
+    );
+  if (st.size > MAX_FILE)
+    throw new ToolError(
+      say(
+        `Файл слишком большой: ${st.size} байт, предел ${MAX_FILE}.`,
+        `The file is too large: ${st.size} bytes, the limit is ${MAX_FILE}.`,
+      ),
+    );
   const hash = createHash("sha256").update(`${VERSION}\0`);
   await pipeline(createReadStream(path), hash, { signal: o.signal });
   return { path, key: hash.digest("hex").slice(0, 32) };
@@ -134,10 +147,21 @@ export async function readAudio(
     lines: lines.length,
   };
   if (!lines.length)
-    return { content: `[Звук ${basename(path)}, ${clock(t.duration)}: речи не слышно]`, metadata };
+    return {
+      content: say(
+        `[Звук ${basename(path)}, ${clock(t.duration)}: речи не слышно]`,
+        `[Audio ${basename(path)}, ${clock(t.duration)}: no speech is heard]`,
+      ),
+      metadata,
+    };
   const start = range.offset;
   if (start > lines.length)
-    throw new ToolError(`В расшифровке ${lines.length} строк, offset=${start} за концом.`);
+    throw new ToolError(
+      say(
+        `В расшифровке ${lines.length} строк, offset=${start} за концом.`,
+        `The transcript has ${lines.length} lines, offset=${start} is past the end.`,
+      ),
+    );
   const body: string[] = [];
   let size = 0;
   for (const [i, line] of lines.slice(start - 1, start - 1 + range.limit).entries()) {
@@ -150,13 +174,18 @@ export async function readAudio(
   const copy = await plainCopy(t, key, o.threadId);
   const more =
     end < lines.length
-      ? `\n… показаны строки ${start}–${end} из ${lines.length}. Дальше: offset=${end + 1}`
+      ? say(
+          `\n… показаны строки ${start}–${end} из ${lines.length}. Дальше: offset=${end + 1}`,
+          `\n… lines ${start}–${end} of ${lines.length} are shown. To continue: offset=${end + 1}`,
+        )
       : "";
   return {
-    content:
+    content: say(
       `[Звук ${basename(path)}, ${clock(t.duration)}, язык: ${t.language}, строк: ${lines.length}. ` +
-      `Распознано автоматически: имена и числа проверяй по смыслу]\n${body.join("\n")}${more}\n` +
-      `[Весь текст без меток времени — в "$TMPDIR/${copy}": нужна расшифровка файлом — скопируй его в bash]`,
+        `Распознано автоматически: имена и числа проверяй по смыслу]\n${body.join("\n")}${more}\n` +
+        `[Весь текст без меток времени — в "$TMPDIR/${copy}": нужна расшифровка файлом — скопируй его в bash]`,
+      `[Audio ${basename(path)}, ${clock(t.duration)}, language: ${t.language}, lines: ${lines.length}. Recognised automatically: check names and numbers against the meaning]\n${body.join("\n")}${more}\n[The whole text without timestamps is in "$TMPDIR/${copy}": if the transcript is needed as a file, copy it in bash]`,
+    ),
     metadata: { ...metadata, from: start, to: end },
   };
 }
@@ -184,7 +213,10 @@ export async function transcript(
     const model = env && existsSync(envPython(env)) ? whisperModel(env) : null;
     if (!env || !model)
       throw new ToolError(
-        "Расшифровка звука не установлена. Попроси пользователя выполнить в терминале: harness docs install --audio",
+        say(
+          "Расшифровка звука не установлена. Попроси пользователя выполнить в терминале: harness docs install --audio",
+          "Audio transcription is not installed. Ask the user to run in the terminal: harness docs install --audio",
+        ),
       );
     const t = await mediaScript<Transcript & { mute?: boolean }>(
       "transcribe.py",
@@ -230,7 +262,10 @@ export async function mediaScript<T>(
   const ffmpeg = findFfmpeg();
   if (!ffmpeg)
     throw new ToolError(
-      "Для звука и видео нужен ffmpeg. Попроси пользователя выполнить в терминале: brew install ffmpeg",
+      say(
+        "Для звука и видео нужен ffmpeg. Попроси пользователя выполнить в терминале: brew install ffmpeg",
+        "Audio and video need ffmpeg. Ask the user to run in the terminal: brew install ffmpeg",
+      ),
     );
   const key = `media:${randomUUID()}`;
   const temp = agentTemp(key);
@@ -248,8 +283,14 @@ export async function mediaScript<T>(
       readAllow: [o.ws.root, path, env, documentsProject(), ...readAllow],
     });
     o.signal.throwIfAborted();
-    if (r.timedOut) throw new ToolError("Запись не обработана за час. Раздели её на части через ffmpeg.");
-    return await readAnswer<T>(answer, r.output, "прочитать запись");
+    if (r.timedOut)
+      throw new ToolError(
+        say(
+          "Запись не обработана за час. Раздели её на части через ffmpeg.",
+          "The recording was not processed in an hour. Split it into parts with ffmpeg.",
+        ),
+      );
+    return await readAnswer<T>(answer, r.output, say("прочитать запись", "read the recording"));
   } finally {
     rmSync(temp.temp, { recursive: true, force: true });
     rmSync(temp.cache, { recursive: true, force: true });

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, extname, join } from "node:path";
+import { inLang, say } from "@harness/protocol/lang";
 import {
   type AudioOptions,
   clock,
@@ -56,7 +57,7 @@ export function timeline(segments: [number, string][], frames: number[]): { text
     transcriptLines(segments.filter(([at]) => at >= from && at < to)).map((text) => ({ text }));
   out.push(...speech(Number.NEGATIVE_INFINITY, cuts[0] ?? 0));
   for (const [i, at] of frames.entries()) {
-    out.push({ text: `[${clock(at)}] <кадр ${i + 1}>`, frame: i });
+    out.push({ text: say(`[${clock(at)}] <кадр ${i + 1}>`, `[${clock(at)}] <frame ${i + 1}>`), frame: i });
     out.push(...speech(at, cuts[i + 1] ?? 0));
   }
   return out;
@@ -71,13 +72,19 @@ export async function readVideo(
   const env = o.documentsEnv;
   if (!env || !existsSync(envPython(env)))
     throw new ToolError(
-      "Чтение видео не установлено. Попроси пользователя выполнить в терминале: harness docs install --audio",
+      say(
+        "Чтение видео не установлено. Попроси пользователя выполнить в терминале: harness docs install --audio",
+        "Reading video is not installed. Ask the user to run in the terminal: harness docs install --audio",
+      ),
     );
   const vision = o.vision !== false;
   const sound = whisperModel(env) !== null;
   if (!vision && !sound)
     throw new ToolError(
-      `${NO_VISION} Для звука попроси пользователя выполнить в терминале: harness docs install --audio`,
+      say(
+        `${NO_VISION} Для звука попроси пользователя выполнить в терминале: harness docs install --audio`,
+        `${inLang(NO_VISION)} For the sound, ask the user to run in the terminal: harness docs install --audio`,
+      ),
     );
   const { video, speech } = await oneAtATime(o.signal, async () => {
     const video = await stored<Frames>(join(o.dir, `${key}.${FRAMES}.json`), async () => {
@@ -96,7 +103,12 @@ export async function readVideo(
   );
   const start = range.offset;
   if (rows.length && start > rows.length)
-    throw new ToolError(`В видео ${rows.length} строк, offset=${start} за концом.`);
+    throw new ToolError(
+      say(
+        `В видео ${rows.length} строк, offset=${start} за концом.`,
+        `The video has ${rows.length} lines, offset=${start} is past the end.`,
+      ),
+    );
   const body: string[] = [];
   const images: Frame[] = [];
   let size = 0;
@@ -113,25 +125,48 @@ export async function readVideo(
   }
   const end = start + body.length - 1;
   const talk = !sound
-    ? "звук не расшифрован, нужна команда harness docs install --audio"
+    ? say(
+        "звук не расшифрован, нужна команда harness docs install --audio",
+        "the sound is not transcribed, the command harness docs install --audio is needed",
+      )
     : speech.segments.length
-      ? `язык: ${speech.language}`
-      : "речи нет";
+      ? say(`язык: ${speech.language}`, `language: ${speech.language}`)
+      : say("речи нет", "no speech");
   const notes = [
-    `[Видео ${basename(path)}, ${clock(video.duration)}, ${talk}, ` +
-      `${vision ? `кадров: ${frames.length}` : `кадры не показаны: ${NO_VISION}`}, строк: ${rows.length}]`,
+    say(
+      `[Видео ${basename(path)}, ${clock(video.duration)}, ${talk}, ` +
+        `${vision ? `кадров: ${frames.length}` : `кадры не показаны: ${NO_VISION}`}, строк: ${rows.length}]`,
+      `[Video ${basename(path)}, ${clock(video.duration)}, ${talk}, ${vision ? `frames: ${frames.length}` : `frames are not shown: ${inLang(NO_VISION)}`}, lines: ${rows.length}]`,
+    ),
     ...body,
   ];
-  if (images.length) notes.push(`[Ниже картинками — кадры: ${images.map((f) => clock(f.at)).join(", ")}]`);
+  if (images.length)
+    notes.push(
+      say(
+        `[Ниже картинками — кадры: ${images.map((f) => clock(f.at)).join(", ")}]`,
+        `[Frames as images below: ${images.map((f) => clock(f.at)).join(", ")}]`,
+      ),
+    );
   if (end < rows.length)
-    notes.push(`… показаны строки ${start}–${end} из ${rows.length}. Дальше: offset=${end + 1}`);
+    notes.push(
+      say(
+        `… показаны строки ${start}–${end} из ${rows.length}. Дальше: offset=${end + 1}`,
+        `… lines ${start}–${end} of ${rows.length} are shown. To continue: offset=${end + 1}`,
+      ),
+    );
   if (video.skipped && vision)
     notes.push(
-      "[Показаны не все сцены. Нужен отрезок подробнее — вырежи его в bash: ffmpeg -ss 600 -t 120 -i видео.mp4 -c copy часть.mp4 — и прочитай]",
+      say(
+        "[Показаны не все сцены. Нужен отрезок подробнее — вырежи его в bash: ffmpeg -ss 600 -t 120 -i видео.mp4 -c copy часть.mp4 — и прочитай]",
+        "[Not all scenes are shown. If you need a part in more detail, cut it in bash: ffmpeg -ss 600 -t 120 -i video.mp4 -c copy part.mp4, and read it]",
+      ),
     );
   if (speech.segments.length)
     notes.push(
-      `[Вся речь без меток времени — в "$TMPDIR/${await plainCopy(speech, key, o.threadId)}": нужна расшифровка файлом — скопируй его в bash]`,
+      say(
+        `[Вся речь без меток времени — в "$TMPDIR/${await plainCopy(speech, key, o.threadId)}": нужна расшифровка файлом — скопируй его в bash]`,
+        `[All the speech without timestamps is in "$TMPDIR/${await plainCopy(speech, key, o.threadId)}": if the transcript is needed as a file, copy it in bash]`,
+      ),
     );
   return {
     content: notes.join("\n"),

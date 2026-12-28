@@ -16,17 +16,24 @@ import {
   type AgentMode,
   type ApprovalAction,
   type ApprovalDecision,
+  allInLang,
+  both,
+  english,
   fitEffort,
   type Item,
   type ItemDelta,
+  inLang,
   modelName,
   type Person,
+  sameText,
+  say,
   type Thread,
   type TokenUsage,
   type Turn,
   type TurnMode,
 } from "@harness/protocol";
 import { alwaysPattern, DEFAULT_OUTPUT_LIMIT, truncateToFit } from "@harness/tools";
+import { replyNote } from "./agent-lang.js";
 import {
   type CompactionPolicy,
   chooseKeepFrom,
@@ -137,27 +144,51 @@ type TextItem = Extract<Item, { type: "agentMessage" | "reasoning" }>;
 /** Запас на запись памяти и одного навыка. */
 const FLUSH_MAX_TOKENS = 2_000;
 
-export const FINAL_STEP_NOTE =
-  "Лимит шагов на это сообщение исчерпан, инструменты сейчас недоступны. Кратко подведи итог: что сделано, что не успел, что делать дальше. Работу можно продолжить здесь же следующим сообщением, сделанное сохранится: начинать заново или в новом чате не предлагай.";
+export const FINAL_STEP_NOTE = both(
+  "Лимит шагов на это сообщение исчерпан, инструменты сейчас недоступны. Кратко подведи итог: что сделано, что не успел, что делать дальше. Работу можно продолжить здесь же следующим сообщением, сделанное сохранится: начинать заново или в новом чате не предлагай.",
+  "The step limit for this message has been reached, tools are not available now. Sum up briefly: what is done, what is not finished, what to do next. The work can be continued right here with the next message, and what is done will be kept: do not suggest starting over or opening a new chat.",
+);
 /** Прошлый ход остановил лимит: в истории модель могла написать, что инструментов больше нет (P6-01). */
-export const STEPS_BACK_NOTE =
-  "Прошлый ответ остановил лимит шагов. Теперь шаги и инструменты снова доступны. Если нужно продолжить, начни с того, что не успел: сделанное видно выше, заново его не делай.";
-export const MSG_INTERRUPTED_BEFORE = "Не выполнялся: ход прерван пользователем.";
-export const MSG_INTERRUPTED_DURING = "Прервано пользователем во время выполнения.";
-const SITE_STOP =
-  "Не повторяй и не ищи обход: ни через другие страницы, ни через поиск и команды. Заверши то, что от этого не зависит, и прямо скажи пользователю, что не сделано: он отказал.";
+export const STEPS_BACK_NOTE = both(
+  "Прошлый ответ остановил лимит шагов. Теперь шаги и инструменты снова доступны. Если нужно продолжить, начни с того, что не успел: сделанное видно выше, заново его не делай.",
+  "The previous reply was stopped by the step limit. Steps and tools are available again now. If you need to continue, start with what was not finished: what is done is visible above, do not do it again.",
+);
+export const MSG_INTERRUPTED_BEFORE = both(
+  "Не выполнялся: ход прерван пользователем.",
+  "Not run: the user interrupted the turn.",
+);
+export const MSG_INTERRUPTED_DURING = both(
+  "Прервано пользователем во время выполнения.",
+  "Interrupted by the user while running.",
+);
+const SITE_STOP = both(
+  "Не повторяй и не ищи обход: ни через другие страницы, ни через поиск и команды. Заверши то, что от этого не зависит, и прямо скажи пользователю, что не сделано: он отказал.",
+  "Do not repeat it and do not look for a way around: not through other pages, not through search or commands. Finish what does not depend on it and tell the user plainly what was not done: they refused.",
+);
 /** На сайте «другой путь» — это почти всегда то же действие в обход отказа (P5-05). */
-export const MSG_SITE_DECLINED = `Пользователь отказал, действие на сайте не выполнено. ${SITE_STOP}`;
+export const MSG_SITE_DECLINED = both(
+  `Пользователь отказал, действие на сайте не выполнено. ${SITE_STOP}`,
+  `The user refused, the action on the website was not performed. ${english(SITE_STOP)}`,
+);
 /** Запуск по расписанию: из-за каждой догадки работа вставала бы посреди ночи (D-096). */
-export const MSG_UNSEEN_ALONE =
-  "Адрес не открыт: его не было ни в задаче, ни в поиске, ни на прочитанных страницах, ты составил его сам. Такой адрес открывается только с разрешения пользователя, а задача идёт по расписанию, и его может не быть рядом. Возьми ссылку со страницы (меню и подвал покажет full: true) или из поиска, а если нужное уже прочитано — обойдись им. Без этого адреса никак — вызови ещё раз: работа остановится и подождёт разрешения.";
-export const MSG_SITE_REFUSED = `Пользователь уже отказал в этом же действии, второй раз его не спрашиваем. ${SITE_STOP}`;
+export const MSG_UNSEEN_ALONE = both(
+  "Адрес не открыт: его не было ни в задаче, ни в поиске, ни на прочитанных страницах, ты составил его сам. Такой адрес открывается только с разрешения пользователя, а задача идёт по расписанию, и его может не быть рядом. Возьми ссылку со страницы (меню и подвал покажет full: true) или из поиска, а если нужное уже прочитано — обойдись им. Без этого адреса никак — вызови ещё раз: работа остановится и подождёт разрешения.",
+  "The address was not opened: it was not in the task, in the search results or on the pages you read, you made it up yourself. Such an address opens only with the user's permission, and the task runs on a schedule, so they may not be around. Take a link from the page (full: true shows the menu and the footer) or from the search, and if what you need has already been read, make do with that. If there is no way without this address, call again: the work will stop and wait for permission.",
+);
+export const MSG_SITE_REFUSED = both(
+  `Пользователь уже отказал в этом же действии, второй раз его не спрашиваем. ${SITE_STOP}`,
+  `The user has already refused this same action, they are not asked a second time. ${english(SITE_STOP)}`,
+);
 
-export const MSG_DECLINED =
-  "Пользователь отказал в выполнении. Предложи другой путь или спроси пользователя.";
-export const MSG_CANCELLED = "Пользователь отменил ход.";
-export const MSG_PLACEHOLDER_ARGS =
-  "Не выполнено: в аргументах пометка сжатой истории («[сокращено из N симв.]» / «[сжато: …]») — это сокращённая запись старого вызова, а не команда. Пришли вызов с полными аргументами.";
+export const MSG_DECLINED = both(
+  "Пользователь отказал в выполнении. Предложи другой путь или спроси пользователя.",
+  "The user refused to run this. Suggest another way or ask the user.",
+);
+export const MSG_CANCELLED = both("Пользователь отменил ход.", "The user cancelled the turn.");
+export const MSG_PLACEHOLDER_ARGS = both(
+  "Не выполнено: в аргументах пометка сжатой истории («[сокращено из N симв.]» / «[сжато: …]») — это сокращённая запись старого вызова, а не команда. Пришли вызов с полными аргументами.",
+  "Not run: the arguments contain a mark of compressed history (“[shortened from N chars]” / “[compressed: …]”). That is a shortened record of an old call, not a command. Send the call with full arguments.",
+);
 
 export type DeltaListener = (delta: ItemDelta) => void;
 
@@ -170,7 +201,12 @@ export class ContextOverflowError extends Error {
   readonly tokens: number;
   readonly window: number;
   constructor(tokens: number, window: number) {
-    super(`context_overflow: промпт ${tokens} токенов > окно ${window}`);
+    super(
+      say(
+        `context_overflow: промпт ${tokens} токенов > окно ${window}`,
+        `context_overflow: prompt of ${tokens} tokens > window ${window}`,
+      ),
+    );
     this.tokens = tokens;
     this.window = window;
   }
@@ -235,8 +271,10 @@ const THINKING_TOKENS: Record<ReasoningEffort, number> = {
   high: 16_384,
   xhigh: 16_384,
 };
-export const THINKING_CUT_NUDGE =
-  "Размышление заняло весь ответ и оборвано. Больше не рассуждай: сразу ответь или вызови инструмент.";
+export const THINKING_CUT_NUDGE = both(
+  "Размышление заняло весь ответ и оборвано. Больше не рассуждай: сразу ответь или вызови инструмент.",
+  "The reasoning took up the whole reply and was cut off. Do not reason any more: reply right away or call a tool.",
+);
 
 export interface RunnerOptions {
   store: SessionStore;
@@ -587,7 +625,7 @@ export class Runner {
 
   private async runTurn(turn: Turn): Promise<void> {
     const thread = this.store.getThread(turn.threadId);
-    if (!thread) throw new Error(`Тред ${turn.threadId} не найден`);
+    if (!thread) throw new Error(say(`Тред ${turn.threadId} не найден`, `Chat ${turn.threadId} not found`));
     this.store.startTurn(turn.id);
     const maxSteps = this.turnLimits.get(turn.id) ?? this.maxSteps;
     this.turnLimits.delete(turn.id);
@@ -618,7 +656,7 @@ export class Runner {
       const nudges = thread.parent ? undefined : this.opts.nudges;
       if (nudges && this.memory && memoryNudgeDue(this.store.history(thread.id), nudges.memoryTurns))
         this.nudge(run, "memory", 0);
-      if (this.store.limitBefore(turn.id)) run.nudge = STEPS_BACK_NOTE;
+      if (this.store.limitBefore(turn.id)) run.nudge = inLang(STEPS_BACK_NOTE);
       for (let step = 1; ; step++) {
         const consumed = this.store.consumeInbox(turn.id, step);
         // после inbox: если работать не с чем, сообщение человека всё равно останется в чате
@@ -682,7 +720,10 @@ export class Runner {
         kind: "problem",
         code: "other_model",
         model: now.key,
-        text: `Раньше в этом чате отвечала ${modelName(model)}, сейчас загружена ${modelName(now.key)}: дальше отвечает она.`,
+        text: say(
+          `Раньше в этом чате отвечала ${modelName(model)}, сейчас загружена ${modelName(now.key)}: дальше отвечает она.`,
+          `Earlier ${modelName(model)} answered in this chat, now ${modelName(now.key)} is loaded: it will answer from here on.`,
+        ),
       });
       run.thread = this.store.setThreadModel(id, now.key);
       // у другой модели свои токены и свой кэш
@@ -761,7 +802,7 @@ export class Runner {
     if (text) this.store.recordItem({ ...base, kind: "update", text }, 0);
   }
 
-  private nudge(run: TurnRun, kind: NudgeKind, step: number, text: string = NUDGE_TEXT[kind]): void {
+  private nudge(run: TurnRun, kind: NudgeKind, step: number, text: string = inLang(NUDGE_TEXT[kind])): void {
     this.store.recordItem(
       {
         id: newId("itm"),
@@ -793,7 +834,7 @@ export class Runner {
     try {
       const res = await this.ask(run, step, "memory", {
         model: thread.model,
-        messages: [...messages, { role: "user", content: NUDGE_TEXT.compaction }],
+        messages: [...messages, { role: "user", content: inLang(NUDGE_TEXT.compaction) }],
         tools: schemas,
         toolChoice: "auto",
         // режим тот же, что у хода: другой меняет начало промпта, и модель перечитала бы весь чат
@@ -913,7 +954,7 @@ export class Runner {
     try {
       const res = await this.ask(run, step, "summary", {
         model: thread.model,
-        messages: [...messages, { role: "user", content: SUMMARY_INSTRUCTION }],
+        messages: [...messages, { role: "user", content: inLang(SUMMARY_INSTRUCTION) }],
         ...(schemas.length ? { tools: schemas, toolChoice: "none" as const } : {}),
         ...(run.effort ? { reasoningEffort: run.effort } : {}),
         maxTokens: this.answerTokens(run, policy.summaryMaxTokens),
@@ -981,18 +1022,20 @@ export class Runner {
     const system = thread.parent
       ? exploreSystemPrompt(thread.cwd)
       : base +
-        (this.opts.subagents ? SUBAGENT_HINT : "") +
+        (this.opts.subagents ? inLang(SUBAGENT_HINT) : "") +
         (this.opts.memory ? memoryHint(this.opts.memory) : "") +
-        (this.opts.sessionSearch ? SESSION_SEARCH_HINT : "") +
-        (this.skills ? SKILLS_HINT : "") +
-        (run.web ? WEB_HINT + (this.web?.acts ? BROWSER_HINT : "") : "");
+        (this.opts.sessionSearch ? inLang(SESSION_SEARCH_HINT) : "") +
+        (this.skills ? inLang(SKILLS_HINT) : "") +
+        (run.web ? inLang(WEB_HINT) + (this.web?.acts ? inLang(BROWSER_HINT) : "") : "");
 
     let messages: ChatMessage[] = buildMessages(system, this.store.history(thread.id));
     messages = await this.compact(run, step, system, schemas, messages);
     if (step === 1 && (await this.pickSkill(run, messages, schemas)))
       messages = buildMessages(system, this.store.history(thread.id));
     if (run.nudge) messages.push({ role: "user", content: run.nudge });
-    if (last) messages.push({ role: "user", content: FINAL_STEP_NOTE });
+    if (last) messages.push({ role: "user", content: inLang(FINAL_STEP_NOTE) });
+    const note = step > 1 && !thread.parent ? replyNote(this.store.history(thread.id)) : undefined;
+    if (note) messages.push({ role: "user", content: note });
     run.nudge = undefined;
 
     const effort = run.effort && run.hurry ? "none" : run.effort;
@@ -1046,7 +1089,7 @@ export class Runner {
       !result.toolCalls.length;
     if (cut && !run.hurry) {
       run.hurry = true;
-      run.nudge = THINKING_CUT_NUDGE;
+      run.nudge = inLang(THINKING_CUT_NUDGE);
       return "continue";
     }
     run.hurry = false;
@@ -1064,7 +1107,7 @@ export class Runner {
         repaired = true;
       } else if (found.looksLikeCall && run.nudges < 2) {
         run.nudges++;
-        run.nudge = REPAIR_NUDGE;
+        run.nudge = inLang(REPAIR_NUDGE);
         return "continue";
       }
     }
@@ -1081,7 +1124,7 @@ export class Runner {
 
     for (const item of items) {
       if (run.ac.signal.aborted) {
-        this.store.completeItem({ ...item, status: "failed", content: MSG_INTERRUPTED_BEFORE });
+        this.store.completeItem({ ...item, status: "failed", content: inLang(MSG_INTERRUPTED_BEFORE) });
         continue;
       }
       await this.executeCall(run, item, step, schemas);
@@ -1146,7 +1189,10 @@ export class Runner {
     const { temperature: _calm, ...draft } = req;
     try {
       for (let n = 0; n < DRAFTS; n++) {
-        const text = `Пишу ответ ${n + 2} из ${COUNCIL_ANSWERS}\n`;
+        const text = say(
+          `Пишу ответ ${n + 2} из ${COUNCIL_ANSWERS}\n`,
+          `Writing answer ${n + 2} of ${COUNCIL_ANSWERS}\n`,
+        );
         this.emit({ threadId: thread.id, turnId, itemId: item.id, kind: "toolOutput", text });
         const res = await this.ask(run, step, "council", {
           ...draft,
@@ -1158,7 +1204,7 @@ export class Runner {
       }
     } catch (e) {
       if (ac.signal.aborted || isAbort(e)) {
-        this.store.completeItem({ ...running, status: "failed", content: MSG_INTERRUPTED_DURING });
+        this.store.completeItem({ ...running, status: "failed", content: inLang(MSG_INTERRUPTED_DURING) });
         throw e;
       }
       this.opts.onError?.(e);
@@ -1168,7 +1214,7 @@ export class Runner {
       this.store.completeItem({
         ...running,
         status: "failed",
-        content: "Другие ответы получить не удалось.",
+        content: say("Другие ответы получить не удалось.", "Could not get the other answers."),
       });
       return false;
     }
@@ -1263,7 +1309,14 @@ export class Runner {
           result = ev.result;
         }
       }
-      if (!result) throw new ModelError("protocol", "Стрим модели закончился без итогового события");
+      if (!result)
+        throw new ModelError(
+          "protocol",
+          say(
+            "Стрим модели закончился без итогового события",
+            "The model stream ended without a final event",
+          ),
+        );
       log?.answer(result);
       if (result.usage && live.written >= 30 && !result.toolCalls.length)
         this.perEvent = result.usage.completionTokens / live.written;
@@ -1342,20 +1395,26 @@ export class Runner {
 
     // BUG-017: модель скопировала заглушку сжатой истории вместо настоящих аргументов
     if (PLACEHOLDER_IN_ARGS.test(item.arguments)) {
-      fail(MSG_PLACEHOLDER_ARGS, true);
+      fail(inLang(MSG_PLACEHOLDER_ARGS), true);
       return;
     }
     const schema = schemas.find((s) => s.name === item.tool);
     if (!schema && run.mode === "plan" && PLAN_HIDDEN_TOOLS.has(item.tool)) {
-      fail(item.tool === BROWSER ? MSG_PLAN_BROWSER : MSG_PLAN_BLOCKED, true);
+      fail(inLang(item.tool === BROWSER ? MSG_PLAN_BROWSER : MSG_PLAN_BLOCKED), true);
       return;
     }
     if (!schema && !run.web && WEB_TOOLS.has(item.tool)) {
-      fail(MSG_WEB_OFF, true);
+      fail(inLang(MSG_WEB_OFF), true);
       return;
     }
     if (!schema) {
-      fail(`Нет инструмента «${item.tool}». Доступны: ${schemas.map((s) => s.name).join(", ")}.`, true);
+      fail(
+        say(
+          `Нет инструмента «${item.tool}». Доступны: ${schemas.map((s) => s.name).join(", ")}.`,
+          `There is no tool “${item.tool}”. Available: ${schemas.map((s) => s.name).join(", ")}.`,
+        ),
+        true,
+      );
       return;
     }
     const check = validateToolArgs({ id: item.callId, name: item.tool, arguments: item.arguments }, schema);
@@ -1384,7 +1443,7 @@ export class Runner {
           metadata: { hits: r.hits },
         });
       } catch (e) {
-        fail(`Поиск не удался: ${describeError(e)}`);
+        fail(say(`Поиск не удался: ${describeError(e)}`, `The search failed: ${describeError(e)}`));
       }
       return;
     }
@@ -1420,7 +1479,11 @@ export class Runner {
             : {}),
         });
       } catch (e) {
-        fail(ac.signal.aborted ? MSG_INTERRUPTED_DURING : `Страница не прочитана: ${describeError(e)}`);
+        fail(
+          ac.signal.aborted
+            ? inLang(MSG_INTERRUPTED_DURING)
+            : say(`Страница не прочитана: ${describeError(e)}`, `The page was not read: ${describeError(e)}`),
+        );
       }
       return;
     }
@@ -1453,7 +1516,7 @@ export class Runner {
             : {}),
         });
       } catch (e) {
-        fail(`Навык недоступен: ${describeError(e)}`);
+        fail(say(`Навык недоступен: ${describeError(e)}`, `The skill is unavailable: ${describeError(e)}`));
       }
       return;
     }
@@ -1480,7 +1543,9 @@ export class Runner {
             : {}),
         });
       } catch (e) {
-        fail(`Память не записана: ${describeError(e)}`);
+        fail(
+          say(`Память не записана: ${describeError(e)}`, `The memory was not written: ${describeError(e)}`),
+        );
       }
       return;
     }
@@ -1505,7 +1570,7 @@ export class Runner {
       : undefined;
     // «Стоп» нажали, пока делался снимок: файл уже не трогаем (BUG-064)
     if (ac.signal.aborted) {
-      fail(MSG_INTERRUPTED_BEFORE);
+      fail(inLang(MSG_INTERRUPTED_BEFORE));
       return;
     }
 
@@ -1532,7 +1597,9 @@ export class Runner {
       });
       this.recordFiles(run, step, outcome.fileChanges ?? []);
     } catch (e) {
-      const content = ac.signal.aborted ? MSG_INTERRUPTED_DURING : `Ошибка инструмента: ${describeError(e)}`;
+      const content = ac.signal.aborted
+        ? inLang(MSG_INTERRUPTED_DURING)
+        : say(`Ошибка инструмента: ${describeError(e)}`, `Tool error: ${describeError(e)}`);
       this.store.completeItem({ ...running, status: "failed", content });
     }
   }
@@ -1582,7 +1649,14 @@ export class Runner {
         this.recordFiles(run, step, r.fileChanges ?? []);
       }
     } catch (e) {
-      fail(ac.signal.aborted ? MSG_INTERRUPTED_DURING : `Действие не выполнено: ${describeError(e)}`);
+      fail(
+        ac.signal.aborted
+          ? inLang(MSG_INTERRUPTED_DURING)
+          : say(
+              `Действие не выполнено: ${describeError(e)}`,
+              `The action was not performed: ${describeError(e)}`,
+            ),
+      );
     }
   }
 
@@ -1621,10 +1695,10 @@ export class Runner {
     if (check.action === "allow") return true;
     if (check.action === "deny") return fail(check.reason);
     const { request } = check;
-    if (this.refused(run.thread.id, request)) return fail(MSG_SITE_REFUSED);
+    if (this.refused(run.thread.id, request)) return fail(inLang(MSG_SITE_REFUSED));
     if (this.guessedAlone(run, request)) {
       const metadata = { ...item.metadata, unseen: request.detail };
-      this.store.completeItem({ ...item, status: "failed", content: MSG_UNSEEN_ALONE, metadata });
+      this.store.completeItem({ ...item, status: "failed", content: inLang(MSG_UNSEEN_ALONE), metadata });
       return false;
     }
     const decision = await this.askApproval(run, step, request);
@@ -1635,9 +1709,10 @@ export class Runner {
         this.opts.onError?.(e); // не сохранилось — вызов всё равно выполняется (одобрен)
       }
     }
-    if (decision === "decline") return fail(request.kind === "site" ? MSG_SITE_DECLINED : MSG_DECLINED);
+    if (decision === "decline")
+      return fail(inLang(request.kind === "site" ? MSG_SITE_DECLINED : MSG_DECLINED));
     if (decision === "cancel") {
-      fail(MSG_CANCELLED);
+      fail(inLang(MSG_CANCELLED));
       run.ac.abort();
       return false;
     }
@@ -1664,7 +1739,11 @@ export class Runner {
    * попробует обойтись: адрес не открывается в любом случае, а карточка появится, если он нужен и правда.
    */
   private guessedAlone({ thread, turnId }: TurnRun, action: ApprovalAction): boolean {
-    if (action.note !== NOTE_UNSEEN || !thread.schedule || this.store.firstTurn(thread.id) !== turnId)
+    if (
+      !sameText(action.note ?? "", NOTE_UNSEEN) ||
+      !thread.schedule ||
+      this.store.firstTurn(thread.id) !== turnId
+    )
       return false;
     if (action.rule && this.sessionAllowed.get(thread.id)?.has(action.rule)) return false;
     return !this.items(thread.id).some((i) => i.type === "toolCall" && i.metadata?.unseen === action.detail);
@@ -1692,6 +1771,10 @@ export class Runner {
 
   /** Инструменты для модели на этот ход: в «плане» без записи; ask_user — в конце, если есть UI. */
   private schemasFor(run: TurnRun): ToolSchema[] {
+    return allInLang(this.toolsFor(run));
+  }
+
+  private toolsFor(run: TurnRun): ToolSchema[] {
     let s = this.tools.schemas();
     // субагент explore: только чтение, без task/ask_user (вложенных субагентов и вопросов нет)
     if (run.thread.parent) return s.filter((x) => EXPLORE_TOOLS.has(x.name));
@@ -1713,7 +1796,7 @@ export class Runner {
     const running: ToolCallItem = { ...item, status: "running" };
     this.store.updateItem(running);
     const { thread, turnId, ac } = run;
-    const description = String(args.description ?? "").trim() || "поиск";
+    const description = String(args.description ?? "").trim() || say("поиск", "search");
     const child = this.store.createThread({
       cwd: thread.cwd,
       model: thread.model,
@@ -1742,20 +1825,33 @@ export class Runner {
       let report = "";
       for (const h of hist)
         if (h.item.type === "agentMessage" && h.item.text.trim()) report = h.item.text.trim();
-      if (report.length > REPORT_LIMIT) report = `${report.slice(0, REPORT_LIMIT)}\n[отчёт обрезан]`;
+      if (report.length > REPORT_LIMIT)
+        report = say(
+          `${report.slice(0, REPORT_LIMIT)}\n[отчёт обрезан]`,
+          `${report.slice(0, REPORT_LIMIT)}\n[the report is cut]`,
+        );
       const status =
         done.status === "completed"
           ? ""
-          : ` · ход субагента: ${done.status}${done.error ? ` (${done.error})` : ""}`;
-      const head = `Отчёт субагента explore «${description}» (шагов ${steps}, вызовов ${calls}${status}):`;
+          : say(
+              ` · ход субагента: ${done.status}${done.error ? ` (${done.error})` : ""}`,
+              ` · subagent turn: ${done.status}${done.error ? ` (${done.error})` : ""}`,
+            );
+      const head = say(
+        `Отчёт субагента explore «${description}» (шагов ${steps}, вызовов ${calls}${status}):`,
+        `Report of the explore subagent “${description}” (steps ${steps}, calls ${calls}${status}):`,
+      );
       this.store.completeItem({
         ...running,
         status: ac.signal.aborted ? "failed" : report ? "completed" : "failed",
         content: ac.signal.aborted
-          ? MSG_INTERRUPTED_DURING
+          ? inLang(MSG_INTERRUPTED_DURING)
           : report
             ? `${head}\n${report}`
-            : `${head}\nСубагент не дал отчёта. Ищи сам или поставь задачу уже.`,
+            : say(
+                `${head}\nСубагент не дал отчёта. Ищи сам или поставь задачу уже.`,
+                `${head}\nThe subagent gave no report. Search yourself or give a narrower task.`,
+              ),
         metadata: {
           childThreadId: child.id,
           childTurnId: childTurn,
@@ -1805,7 +1901,7 @@ export class Runner {
         createdAt: new Date().toISOString(),
         type: "modeSwitch",
         mode: run.mode,
-        text: MODE_TEXT[run.mode],
+        text: inLang(MODE_TEXT[run.mode]),
       },
       0,
     );
@@ -1824,7 +1920,7 @@ export class Runner {
         createdAt: new Date().toISOString(),
         type: "webSwitch",
         on: run.web,
-        text: WEB_TEXT[run.web ? "on" : "off"],
+        text: inLang(WEB_TEXT[run.web ? "on" : "off"]),
       },
       0,
     );
@@ -1841,7 +1937,7 @@ export class Runner {
     this.store.updateItem(running);
     const handler = this.opts.askUser;
     if (!handler) {
-      this.store.completeItem({ ...running, status: "failed", content: MSG_NO_USER });
+      this.store.completeItem({ ...running, status: "failed", content: inLang(MSG_NO_USER) });
       return;
     }
     const options = Array.isArray(args.options) ? args.options.map(String).filter(Boolean).slice(0, 6) : [];
@@ -1867,7 +1963,9 @@ export class Runner {
         metadata: { answer: a.answer ?? null, skipped: Boolean(a.skipped) },
       });
     } catch (e) {
-      const content = run.ac.signal.aborted ? MSG_INTERRUPTED_DURING : `Вопрос не задан: ${describeError(e)}`;
+      const content = run.ac.signal.aborted
+        ? inLang(MSG_INTERRUPTED_DURING)
+        : say(`Вопрос не задан: ${describeError(e)}`, `The question was not asked: ${describeError(e)}`);
       this.store.completeItem({ ...running, status: "failed", content });
     }
   }
@@ -1941,13 +2039,24 @@ export class Runner {
    */
   async rewind(threadId: string, itemId: string, opts: { files?: boolean } = {}): Promise<RewindResult> {
     const thread = this.store.getThread(threadId);
-    if (!thread) throw new Error(`Тред ${threadId} не найден`);
+    if (!thread) throw new Error(say(`Тред ${threadId} не найден`, `Chat ${threadId} not found`));
     if (this.active.has(threadId) || this.store.activeTurn(threadId) || this.store.nextQueuedTurn(threadId)) {
-      throw new Error("Откат невозможен, пока идёт ход или есть ходы в очереди: прерви их");
+      throw new Error(
+        say(
+          "Откат невозможен, пока идёт ход или есть ходы в очереди: прерви их",
+          "Cannot rewind while a turn is running or queued: interrupt it",
+        ),
+      );
     }
     const hist = this.store.history(threadId);
     const at = hist.findIndex((e) => e.item.id === itemId);
-    if (at < 0) throw new Error(`Элемент ${itemId} не найден в треде ${threadId}`);
+    if (at < 0)
+      throw new Error(
+        say(
+          `Элемент ${itemId} не найден в треде ${threadId}`,
+          `Item ${itemId} not found in chat ${threadId}`,
+        ),
+      );
     const index = new Map(hist.map((e, i) => [e.item.id, i]));
     let point: Extract<Item, { type: "snapshot" }> | undefined;
     let pointAt = Number.POSITIVE_INFINITY;
@@ -1962,9 +2071,15 @@ export class Runner {
     const result: RewindResult = { filesRestored: false };
     if (opts.files !== false && point) {
       if (!point.tree) {
-        result.warning = `Файлы не возвращены: снимок не удался (${point.error ?? "нет снимка"})`;
+        result.warning = say(
+          `Файлы не возвращены: снимок не удался (${point.error ?? "нет снимка"})`,
+          `Files were not restored: the snapshot failed (${point.error ?? "no snapshot"})`,
+        );
       } else if (!this.opts.snapshots) {
-        result.warning = "Файлы не возвращены: снимки выключены";
+        result.warning = say(
+          "Файлы не возвращены: снимки выключены",
+          "Files were not restored: snapshots are off",
+        );
       } else {
         result.backup = await this.opts.snapshots.restore(thread.cwd, point.tree);
         result.filesRestored = true;
@@ -1988,7 +2103,13 @@ export class Runner {
       .filter((i): i is Extract<Item, { type: "snapshot" }> => i.type === "snapshot" && i.reason === "turn");
     const at = snaps.findIndex((s) => s.turnId === turnId);
     const base = snaps[at]?.tree;
-    if (at < 0 || !base) throw new Error("Для этого хода нет снимка: изменения не посчитать");
+    if (at < 0 || !base)
+      throw new Error(
+        say(
+          "Для этого хода нет снимка: изменения не посчитать",
+          "There is no snapshot for this turn: the changes cannot be calculated",
+        ),
+      );
     const head = snaps.slice(at + 1).find((s) => s.tree)?.tree;
     return head ? { base, head } : { base };
   }
@@ -1999,9 +2120,10 @@ export class Runner {
     turnId: string,
   ): Promise<{ turnId: string; latest: boolean; files: FileDiff[] }> {
     const thread = this.store.getThread(threadId);
-    if (!thread) throw new Error(`Тред ${threadId} не найден`);
+    if (!thread) throw new Error(say(`Тред ${threadId} не найден`, `Chat ${threadId} not found`));
     const snaps = this.opts.snapshots;
-    if (!snaps) throw new Error("Снимки выключены: review недоступен");
+    if (!snaps)
+      throw new Error(say("Снимки выключены: review недоступен", "Snapshots are off: review is unavailable"));
     const { base, head } = this.turnTrees(threadId, turnId);
     return { turnId, latest: head === undefined, files: await snaps.diff(thread.cwd, base, head) };
   }
@@ -2016,17 +2138,28 @@ export class Runner {
     paths?: string[],
   ): Promise<{ reverted: string[]; backup: string }> {
     const thread = this.store.getThread(threadId);
-    if (!thread) throw new Error(`Тред ${threadId} не найден`);
+    if (!thread) throw new Error(say(`Тред ${threadId} не найден`, `Chat ${threadId} not found`));
     const snaps = this.opts.snapshots;
-    if (!snaps) throw new Error("Снимки выключены: откат недоступен");
+    if (!snaps)
+      throw new Error(
+        say("Снимки выключены: откат недоступен", "Snapshots are off: reverting is unavailable"),
+      );
     if (this.active.has(threadId) || this.store.activeTurn(threadId)) {
-      throw new Error("Откат невозможен, пока идёт ход: прерви его");
+      throw new Error(
+        say(
+          "Откат невозможен, пока идёт ход: прерви его",
+          "Cannot revert while a turn is running: interrupt it",
+        ),
+      );
     }
     const { base, head } = this.turnTrees(threadId, turnId);
     const changed = (await snaps.diff(thread.cwd, base, head)).map((f) => f.path);
     const targets = paths ?? changed;
     const unknown = targets.filter((p) => !changed.includes(p));
-    if (unknown.length) throw new Error(`Ход не менял: ${unknown.join(", ")}`);
+    if (unknown.length)
+      throw new Error(
+        say(`Ход не менял: ${unknown.join(", ")}`, `The turn did not change: ${unknown.join(", ")}`),
+      );
     const backup = await snaps.restorePaths(thread.cwd, base, targets);
     if (targets.length) {
       this.store.recordItem(
@@ -2109,7 +2242,7 @@ export class Runner {
 }
 
 function abortError(): Error {
-  const e = new Error("Прервано");
+  const e = new Error(say("Прервано", "Interrupted"));
   e.name = "AbortError";
   return e;
 }
@@ -2151,7 +2284,10 @@ function planBashRequest(command: string): ApprovalAction {
   const c = command.trim();
   return {
     kind: "command",
-    summary: `bash (режим «план»): ${c.length > 120 ? `${c.slice(0, 120)}…` : c}`,
+    summary: say(
+      `bash (режим «план»): ${c.length > 120 ? `${c.slice(0, 120)}…` : c}`,
+      `bash (“plan” mode): ${c.length > 120 ? `${c.slice(0, 120)}…` : c}`,
+    ),
     detail: c,
     rule: `bash:${alwaysPattern("bash", c)}`,
   };

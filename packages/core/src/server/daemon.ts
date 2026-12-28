@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PROTOCOL_VERSION } from "@harness/protocol";
+import { PROTOCOL_VERSION, say } from "@harness/protocol";
+import { startLang } from "../agent-lang.js";
 import { type ApprovalMode, type Harness, type HarnessOptions, openHarness } from "../harness.js";
 import { Journal } from "../journal.js";
 import { learnTimes, loadLearnOptions } from "../learn.js";
@@ -94,8 +95,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   mkdirSync(opts.home, { recursive: true, mode: 0o700 });
   const existing = readDaemonInfo(opts.home);
   if (existing && existing.pid !== process.pid) {
-    throw new Error(`Демон уже запущен (pid ${existing.pid}, ${existing.url})`);
+    throw new Error(
+      say(
+        `Демон уже запущен (pid ${existing.pid}, ${existing.url})`,
+        `The daemon is already running (pid ${existing.pid}, ${existing.url})`,
+      ),
+    );
   }
+  // задачи по расписанию идут и без окна: язык берём тот, что оно выбрало в прошлый раз
+  startLang(opts.home);
   const approvals = new ApprovalBroker();
   const questions = new QuestionBroker();
   const browser = new BrowserBroker();

@@ -1,3 +1,4 @@
+import { say } from "@harness/protocol";
 import type { Browser } from "./browser.js";
 import { BrowserError, localPart } from "./errors.js";
 
@@ -67,10 +68,18 @@ export async function search(
   );
   if (page.robot)
     throw new BrowserError(
-      "Поисковик просит доказать, что запрос отправил человек. Обойти это нельзя: открой известный тебе сайт через web_fetch или скажи пользователю, что поиск сейчас недоступен",
+      say(
+        "Поисковик просит доказать, что запрос отправил человек. Обойти это нельзя: открой известный тебе сайт через web_fetch или скажи пользователю, что поиск сейчас недоступен",
+        "The search engine asks to prove that a person sent the query. This cannot be bypassed: open a website you know with web_fetch or tell the user that search is unavailable now",
+      ),
     );
   if (!page.hits.length && !page.empty)
-    throw new BrowserError("Поисковик ответил непонятной страницей: возможно, он сейчас недоступен");
+    throw new BrowserError(
+      say(
+        "Поисковик ответил непонятной страницей: возможно, он сейчас недоступен",
+        "The search engine replied with a page that makes no sense: it may be unavailable now",
+      ),
+    );
   const seen = new Set<string>();
   return page.hits.filter((h) => !seen.has(h.url) && Boolean(seen.add(h.url))).slice(0, MAX_HITS);
 }

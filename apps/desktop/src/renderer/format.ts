@@ -120,7 +120,7 @@ export function titleFrom(text: string, max = 60): string {
 /** Старые треды названы по папке: в списке, сгруппированном по папкам, это ничего не говорит. */
 export function threadTitle(t: Thread, info?: ThreadInfo): string {
   // не надпись: так чат называет ядро
-  const generic = t.title === baseName(folderOf(t)) || t.title === "Новый тред";
+  const generic = t.title === baseName(folderOf(t)) || ["Новый тред", "New chat"].includes(t.title);
   return generic && info?.preview ? titleFrom(info.preview) : t.title;
 }
 

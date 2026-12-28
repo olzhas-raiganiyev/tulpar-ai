@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, copyFile, mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, sep } from "node:path";
+import { say } from "@harness/protocol";
 
 /**
  * Вложения сообщения (P4-07, D-076). Файл из рабочей папки остаётся на месте. Файл снаружи демон
@@ -28,7 +29,12 @@ export class Attachments {
   async take(paths: string[], cwd: string): Promise<string[]> {
     const unique = [...new Set(paths)];
     if (unique.length > MAX_ATTACHMENTS)
-      throw new AttachmentError(`Вложений ${unique.length}, а можно не больше ${MAX_ATTACHMENTS}.`);
+      throw new AttachmentError(
+        say(
+          `Вложений ${unique.length}, а можно не больше ${MAX_ATTACHMENTS}.`,
+          `${unique.length} attachments, and the limit is ${MAX_ATTACHMENTS}.`,
+        ),
+      );
     const roots = await Promise.all([cwd, this.dir].map((d) => realpath(d).catch(() => d)));
     const made: string[] = [];
     try {
@@ -44,16 +50,21 @@ export class Attachments {
   private async one(path: string, roots: string[], made: string[]): Promise<string> {
     const name = cleanName(basename(path));
     const real = isAbsolute(path) ? await realpath(path).catch(() => null) : null;
-    if (!real) throw new AttachmentError(`Файл не найден: ${name}`);
+    if (!real) throw new AttachmentError(say(`Файл не найден: ${name}`, `File not found: ${name}`));
     const st = await stat(real);
     if (st.isDirectory())
       throw new AttachmentError(
-        `«${name}» — папка. Вложить можно только файлы, а папку открой как рабочую в новом треде.`,
+        say(
+          `«${name}» — папка. Вложить можно только файлы, а папку открой как рабочую в новом треде.`,
+          `“${name}” is a folder. Only files can be attached; open the folder as the working folder of a new chat.`,
+        ),
       );
-    if (!st.isFile()) throw new AttachmentError(`«${name}» — не обычный файл.`);
+    if (!st.isFile())
+      throw new AttachmentError(say(`«${name}» — не обычный файл.`, `“${name}” is not a regular file.`));
     // путь попадает в сообщение модели строкой: с переводом строки внутри он притворился бы текстом
     if (roots.some((r) => real.startsWith(r + sep)) && !hasControl(path)) return path;
-    if (st.size > MAX_BYTES) throw new AttachmentError(`«${name}» больше 4 ГБ.`);
+    if (st.size > MAX_BYTES)
+      throw new AttachmentError(say(`«${name}» больше 4 ГБ.`, `“${name}” is larger than 4 GB.`));
     const dir = join(this.dir, `att_${randomBytes(6).toString("hex")}`);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     made.push(dir);
@@ -65,8 +76,14 @@ export class Attachments {
       const code = (e as NodeJS.ErrnoException).code;
       throw new AttachmentError(
         code === "EACCES" || code === "EPERM"
-          ? `Нет доступа к файлу «${name}». Разреши его приложению в Системных настройках → Конфиденциальность.`
-          : `Не удалось скопировать «${name}»: ${(e as Error).message}`,
+          ? say(
+              `Нет доступа к файлу «${name}». Разреши его приложению в Системных настройках → Конфиденциальность.`,
+              `No access to the file “${name}”. Allow it for the app in System Settings → Privacy & Security.`,
+            )
+          : say(
+              `Не удалось скопировать «${name}»: ${(e as Error).message}`,
+              `Could not copy “${name}”: ${(e as Error).message}`,
+            ),
       );
     }
     return file;

@@ -1,4 +1,4 @@
-import { isLocalHost } from "@harness/protocol";
+import { both, inLang, isLocalHost, say } from "@harness/protocol";
 
 /** Ошибка, которую можно показать модели и человеку как есть. */
 export class BrowserError extends Error {
@@ -6,19 +6,36 @@ export class BrowserError extends Error {
 }
 
 const NET: [RegExp, string][] = [
-  [/NAME_NOT_RESOLVED|NAME_RESOLUTION/, "такого сайта нет: адрес не найден"],
-  [/INTERNET_DISCONNECTED|NETWORK_CHANGED/, "нет подключения к интернету"],
-  [/CERT_|SSL_/, "у сайта неверный сертификат, открывать его небезопасно"],
-  [/TOO_MANY_REDIRECTS/, "сайт бесконечно перенаправляет сам на себя"],
-  [/BLOCKED_BY/, "адрес закрыт правилами"],
-  [/TIMED_OUT/, "сайт не ответил"],
-  [/CONNECTION|TUNNEL|EMPTY_RESPONSE|ADDRESS/, "не удалось соединиться с сайтом"],
+  [
+    /NAME_NOT_RESOLVED|NAME_RESOLUTION/,
+    both("такого сайта нет: адрес не найден", "no such website: the address was not found"),
+  ],
+  [/INTERNET_DISCONNECTED|NETWORK_CHANGED/, both("нет подключения к интернету", "no internet connection")],
+  [
+    /CERT_|SSL_/,
+    both(
+      "у сайта неверный сертификат, открывать его небезопасно",
+      "the website has an invalid certificate, opening it is not safe",
+    ),
+  ],
+  [
+    /TOO_MANY_REDIRECTS/,
+    both("сайт бесконечно перенаправляет сам на себя", "the website keeps redirecting to itself"),
+  ],
+  [/BLOCKED_BY/, both("адрес закрыт правилами", "the address is blocked by the rules")],
+  [/TIMED_OUT/, both("сайт не ответил", "the website did not respond")],
+  [
+    /CONNECTION|TUNNEL|EMPTY_RESPONSE|ADDRESS/,
+    both("не удалось соединиться с сайтом", "could not connect to the website"),
+  ],
 ];
 
 /** `net::ERR_…` → по-русски; код остаётся в скобках. */
 export function netError(code: string): string {
   const text = NET.find(([re]) => re.test(code))?.[1];
-  return text ? `${text} (${code})` : `страница не открылась (${code})`;
+  return text
+    ? `${inLang(text)} (${code})`
+    : say(`страница не открылась (${code})`, `the page did not open (${code})`);
 }
 
 /** Адрес для чтения: буквы вместо `%D0%BA`. Пробел и скобки остаются кодом, чтобы не рвать ссылку. */
@@ -45,9 +62,26 @@ export function pageUrl(input: string): string {
   const url = URL.parse(
     /^[a-z][a-z\d+.-]*:/i.test(raw) && !/^[^/]+:\d+(\/|$)/.test(raw) ? raw : `https://${raw}`,
   );
-  if (!url || !raw) throw new BrowserError(`Это не адрес страницы: ${raw.slice(0, 200) || "(пусто)"}`);
+  if (!url || !raw)
+    throw new BrowserError(
+      say(
+        `Это не адрес страницы: ${raw.slice(0, 200) || "(пусто)"}`,
+        `This is not a page address: ${raw.slice(0, 200) || "(empty)"}`,
+      ),
+    );
   if (url.protocol !== "http:" && url.protocol !== "https:")
-    throw new BrowserError(`Открываются только адреса http и https, а это ${url.protocol}`);
-  if (url.username || url.password) throw new BrowserError("Адрес с логином или паролем внутри не открываю");
+    throw new BrowserError(
+      say(
+        `Открываются только адреса http и https, а это ${url.protocol}`,
+        `Only http and https addresses can be opened, and this one is ${url.protocol}`,
+      ),
+    );
+  if (url.username || url.password)
+    throw new BrowserError(
+      say(
+        "Адрес с логином или паролем внутри не открываю",
+        "I do not open addresses with a login or a password inside",
+      ),
+    );
   return url.href;
 }

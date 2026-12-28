@@ -142,7 +142,7 @@ export function plainAddress(url: string): string {
 const siteAct = (action: ApprovalAction): string => action.summary.replace(/^browser: /, "");
 /** Первое действие на сайте: согласия хватает до конца чата. */
 // не надпись: слова ядра
-const firstOn = (what: string): string | undefined => /^действия на (.+)$/.exec(what)?.[1];
+const firstOn = (what: string): string | undefined => /^(?:действия на|actions on) (.+)$/.exec(what)?.[1];
 
 /** Чего агент хочет на сайте — для строки шага. */
 export function siteWish(action: ApprovalAction): string {
@@ -157,11 +157,11 @@ export function siteCard(action: ApprovalAction): { title: string; ok: string } 
   const title = tr.steps.wants(siteWish(action));
   if (firstOn(what)) return { title, ok: tr.steps.okSite };
   // не надпись: слова ядра
-  if (/^(?:отправить|ввести)/.test(what)) return { title, ok: tr.steps.okSend };
+  if (/^(?:отправить|ввести|submit|type)/.test(what)) return { title, ok: tr.steps.okSend };
   // не надпись: слова ядра
-  if (/^скачать/.test(what)) return { title, ok: tr.steps.okDownload };
+  if (/^(?:скачать|download)/.test(what)) return { title, ok: tr.steps.okDownload };
   // не надпись: слова ядра
-  if (/^нажать/.test(what)) return { title, ok: tr.steps.okClick };
+  if (/^(?:нажать|click)/.test(what)) return { title, ok: tr.steps.okClick };
   return { title, ok: tr.steps.ok };
 }
 
@@ -170,20 +170,24 @@ export const stepOutput = (item: ToolCall, text: string): string =>
   item.tool === "web_search" || item.tool === "web_fetch" || item.tool === "browser"
     ? text
         // не надпись: метки ядра
-        .replace(/^<<< текст с сайта, метка \w+\n/, "")
-        // не надпись: метки ядра
-        .replace(/\nконец текста с сайта, метка \w+ >>>\n[^\n]*$/, "")
+        .replace(/^<<< (?:текст с сайта, метка|text from the website, mark) \w+\n/, "")
+        .replace(
+          // не надпись: метки ядра
+          /\n(?:конец текста с сайта, метка|end of the text from the website, mark) \w+ >>>\n[^\n]*$/,
+          "",
+        )
     : text;
 
 /** «Консилиум» (S-04): пока идёт — какой ответ пишется; готов — сами ответы, без указаний для модели. */
-// не надпись: ход консилиума пишет ядро
-export const councilProgress = (output: string): string => output.match(/ответ \d+ из \d+/g)?.at(-1) ?? "";
+export const councilProgress = (output: string): string =>
+  // не надпись: ход консилиума пишет ядро
+  output.match(/(?:ответ \d+ из|answer \d+ of) \d+/g)?.at(-1) ?? "";
 export const councilAnswers = (content: string): string =>
   content
     // не надпись: заголовки ядра
-    .replace(/^[^\n]*\n+(?=### Ответ)/, "")
+    .replace(/^[^\n]*\n+(?=### (?:Ответ|Answer))/, "")
     // не надпись: заголовки ядра
-    .replace(/\n+### Что сделать\n(?![\s\S]*\n### Что сделать\n)[\s\S]*$/, "");
+    .replace(/\n+### (?:Что сделать|What to do)\n(?![\s\S]*\n### (?:Что сделать|What to do)\n)[\s\S]*$/, "");
 
 export interface PlanStep {
   content: string;

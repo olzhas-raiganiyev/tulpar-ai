@@ -6,6 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { type Lang, say, setLang } from "@harness/protocol/lang";
 import { noSandbox } from "../sandbox.js";
 import { ToolError } from "../types.js";
 import { Workspace } from "../workspace.js";
@@ -19,6 +20,7 @@ interface Request {
   readRoots?: string[];
   documentsEnv?: string;
   vision?: boolean;
+  lang?: Lang;
   /** Только при HARNESS_WORKER_PROBE=1 (тесты K3): запись в обход проверок путей. */
   probe?: { write: string };
 }
@@ -31,7 +33,9 @@ function send(msg: unknown): void {
 }
 
 async function handle(req: Request): Promise<void> {
+  if (req.lang) setLang(req.lang);
   if (req.probe) {
+    // не надпись: только для тестов
     if (!probeEnabled) return send({ id: req.id, error: { message: "probe выключен", tool: true } });
     try {
       writeFileSync(req.probe.write, "probe");
@@ -43,7 +47,13 @@ async function handle(req: Request): Promise<void> {
   }
   const def = byName.get(req.name);
   if (!def)
-    return send({ id: req.id, error: { message: `Нет файлового инструмента ${req.name}`, tool: true } });
+    return send({
+      id: req.id,
+      error: {
+        message: say(`Нет файлового инструмента ${req.name}`, `There is no file tool ${req.name}`),
+        tool: true,
+      },
+    });
   try {
     const ws = await Workspace.open(req.cwd, req.readRoots ?? []);
     const outcome = await def.run(req.args as never, {

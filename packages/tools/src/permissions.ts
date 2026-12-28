@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ApprovalAction } from "@harness/protocol";
+import { say } from "@harness/protocol/lang";
 import type { ToolInvocation } from "./types.js";
 
 /**
@@ -99,15 +100,20 @@ export type ApprovalMode = "auto" | "ask-bash";
 
 export function modeRules(mode: ApprovalMode): PermissionRule[] {
   return mode === "ask-bash"
-    ? [{ permission: "bash", pattern: "*", action: "ask", source: "режим ask-bash" }]
+    ? [{ permission: "bash", pattern: "*", action: "ask", source: say("режим ask-bash", "ask-bash mode") }]
     : [];
 }
 
 /** Защита служебных папок: последней, её не перекрывает ни одно правило. */
 export function protectedRules(): PermissionRule[] {
   return PROTECTED_DIRS.flatMap((d) => [
-    { permission: "edit" as const, pattern: d, action: "deny" as const, source: "защита" },
-    { permission: "edit" as const, pattern: `${d}/*`, action: "deny" as const, source: "защита" },
+    { permission: "edit" as const, pattern: d, action: "deny" as const, source: say("защита", "protection") },
+    {
+      permission: "edit" as const,
+      pattern: `${d}/*`,
+      action: "deny" as const,
+      source: say("защита", "protection"),
+    },
   ]);
 }
 
@@ -145,12 +151,14 @@ export function loadRules(cwd: string, opts: PermissionSourceOptions = {}): Perm
   const home = opts.home === undefined ? defaultHarnessHome() : opts.home;
   const global = home ? readJson(join(home, "config.json")) : {};
   const project = readJson(join(cwd, ".harness", "config.json"));
-  const projectRules = rulesFrom(project.permission, "проект").filter((r) => r.action !== "allow");
+  const projectRules = rulesFrom(project.permission, say("проект", "project")).filter(
+    (r) => r.action !== "allow",
+  );
   return [
     ...modeRules(opts.mode ?? "auto"),
-    ...rulesFrom(global.permission, "глобальные"),
+    ...rulesFrom(global.permission, say("глобальные", "global")),
     ...projectRules,
-    ...rulesFrom(global.projects?.[resolve(cwd)]?.permission, "всегда"),
+    ...rulesFrom(global.projects?.[resolve(cwd)]?.permission, say("всегда", "always")),
     ...(opts.extra ?? []),
     ...protectedRules(),
   ];
@@ -214,11 +222,19 @@ export function checkPermission(call: ToolInvocation, cwd: string, rules: Permis
   const value = permissionValue(call, cwd);
   const v = evaluate(rules, permission, value);
   if (v.action === "allow") return { action: "allow" };
-  const where = v.rule ? ` (правило ${v.rule.source}: ${v.rule.permission} «${v.rule.pattern}»)` : "";
+  const where = v.rule
+    ? say(
+        ` (правило ${v.rule.source}: ${v.rule.permission} «${v.rule.pattern}»)`,
+        ` (rule ${v.rule.source}: ${v.rule.permission} “${v.rule.pattern}”)`,
+      )
+    : "";
   if (v.action === "deny") {
     return {
       action: "deny",
-      reason: `Запрещено правилами${where}: ${call.name} ${value}. Не обходи запрет другим инструментом — выбери другой путь или спроси пользователя.`,
+      reason: say(
+        `Запрещено правилами${where}: ${call.name} ${value}. Не обходи запрет другим инструментом — выбери другой путь или спроси пользователя.`,
+        `Forbidden by the rules${where}: ${call.name} ${value}. Do not get around the ban with another tool; choose another way or ask the user.`,
+      ),
     };
   }
   const short = value.length > 120 ? `${value.slice(0, 120)}…` : value;

@@ -1,3 +1,4 @@
+import { say } from "@harness/protocol/lang";
 /** Значения reasoning_effort, которые принимает Chat Completions в LM Studio. */
 export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
@@ -23,6 +24,9 @@ export function normalizeReasoningEffort(value: string): ReasoningEffort {
   if (v === "on") return "medium";
   if ((REASONING_EFFORTS as readonly string[]).includes(v)) return v as ReasoningEffort;
   throw new Error(
-    `Недопустимый reasoning_effort: ${value}. Допустимо: ${REASONING_EFFORTS.join(", ")}, off, on`,
+    say(
+      `Недопустимый reasoning_effort: ${value}. Допустимо: ${REASONING_EFFORTS.join(", ")}, off, on`,
+      `Invalid reasoning_effort: ${value}. Allowed: ${REASONING_EFFORTS.join(", ")}, off, on`,
+    ),
   );
 }

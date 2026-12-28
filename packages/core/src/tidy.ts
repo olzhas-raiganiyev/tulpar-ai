@@ -1,3 +1,4 @@
+import { both, inLang, say } from "@harness/protocol";
 import { asked, changesIn, onlyNow, ownWords, related, repeated, repeating, swapped } from "./learn-words.js";
 import type { MemoryOrigin, MemoryStore, MemoryTarget } from "./memory.js";
 import type { SkillStore } from "./skills.js";
@@ -39,15 +40,25 @@ export interface TidyOptions {
   ask: (system: string, user: string, maxTokens: number) => Promise<string>;
 }
 
-const ONCE = `Агент записал это в свою память, разбирая чат. Ниже запись и слова пользователя, из которых она сделана. Реши, останется ли запись верной и нужной в других чатах через месяц.
+const ONCE = both(
+  `Агент записал это в свою память, разбирая чат. Ниже запись и слова пользователя, из которых она сделана. Реши, останется ли запись верной и нужной в других чатах через месяц.
 
 Ответь одним словом:
 постоянное — кто пользователь и его близкие, его правила и предпочтения, люди, компании, поставщики, адреса, порядок работы, как устроен его проект;
 разовое — касалось только той задачи: что сделать в одном документе и как он выглядит, событие на днях, поломка, имя файла, который был в той задаче.
 
-Сомневаешься — постоянное.`;
+Сомневаешься — постоянное.`,
+  `The agent recorded this in its memory while going through a chat. Below are the entry and the user's words it was made from. Decide whether the entry will still be true and useful in other chats a month from now.
 
-const ABOUT = `Перед тобой запись из памяти агента и слова пользователя, из которых она сделана. О чём запись? Ответь одной буквой.
+Answer with one word:
+permanent: who the user and their family are, their rules and preferences, people, companies, suppliers, addresses, working order, how their project is set up;
+temporary: it was only about that task: what to do in one document and how it looks, an event of those days, a breakdown, the name of a file that was in that task.
+
+If in doubt, permanent.`,
+);
+
+const ABOUT = both(
+  `Перед тобой запись из памяти агента и слова пользователя, из которых она сделана. О чём запись? Ответь одной буквой.
 
 А — кто пользователь, его близкие, их особенности и вещи
 Б — правило, привычка или предпочтение
@@ -55,9 +66,20 @@ const ABOUT = `Перед тобой запись из памяти агента
 Г — как устроен проект: команда, порт, папка, название
 Д — что сделать, добавить или как оформить в одном документе
 Е — что сейчас сломано, не проходит или не работает; событие на днях
-Ж — в каком файле лежали данные для той задачи или как назван её результат`;
+Ж — в каком файле лежали данные для той задачи или как назван её результат`,
+  `Here is an entry from the agent's memory and the user's words it was made from. What is the entry about? Answer with one letter.
 
-const SWAP = `В памяти агента есть старая запись, а позже стало известно новое. Найди в старой записи то, что новое отменяет: прежнюю должность того же человека, прежний адрес того же места, прежнюю цену, срок, порт или имя того же самого.
+A: who the user is, their family, their traits and belongings
+B: a rule, a habit or a preference
+C: a person, a company, a supplier, an address, a price, a deadline, a schedule, a working order
+D: how a project is set up: a command, a port, a folder, a name
+E: what to do, add or how to format something in one document
+F: what is broken, failing or not working now; an event of those days
+G: which file held the data for that task or what its result is called`,
+);
+
+const SWAP = both(
+  `В памяти агента есть старая запись, а позже стало известно новое. Найди в старой записи то, что новое отменяет: прежнюю должность того же человека, прежний адрес того же места, прежнюю цену, срок, порт или имя того же самого.
 
 Ответь одним JSON:
 {"about": "что именно говорит старая запись", "new_about": "что именно говорит новое", "was": "самый короткий кусок старой записи, который больше не верен: одно имя, число, адрес или слово, точно как в ней", "now": "чем заменить этот кусок, словами из нового"}
@@ -68,19 +90,46 @@ const SWAP = `В памяти агента есть старая запись, �
 Старая: Офис на Абая 10, вход со двора. Новое: Офис теперь на Сатпаева 3 → {"about": "адрес офиса", "new_about": "адрес офиса", "was": "Абая 10", "now": "Сатпаева 3"}
 Старая: Офис на Абая 10, вход со двора. Новое: Склад на Сатпаева 3 → {"about": "адрес офиса", "new_about": "адрес склада", "was": null, "now": null}
 Старая: Марат — водитель, звонить с утра. Новое: Водитель теперь Асет → {"about": "кто водитель", "new_about": "кто водитель", "was": "Марат", "now": "Асет"}
-Старая: Марат — водитель. Новое: Марат ездит на «Газели» → {"about": "кем работает Марат", "new_about": "машина Марата", "was": null, "now": null}`;
+Старая: Марат — водитель. Новое: Марат ездит на «Газели» → {"about": "кем работает Марат", "new_about": "машина Марата", "was": null, "now": null}`,
+  `The agent's memory has an old entry, and later something new became known. Find in the old entry what the new information cancels: the former position of the same person, the former address of the same place, the former price, deadline, port or name of the same thing.
 
-const STILL = `Перед тобой старая запись и то, что стало известно позже. Осталась ли старая запись верной целиком?
+Answer with a single JSON:
+{"about": "what exactly the old entry says", "new_about": "what exactly the new information says", "was": "the shortest piece of the old entry that is no longer true: one name, number, address or word, exactly as in it", "now": "what to replace this piece with, in the words of the new information"}
+
+Everything else in the old entry will stay as it is, so do not put into was anything the new information says nothing about. If the new information is about another person, place, thing or matter, or the old entry is still true, set "was": null.
+
+Examples:
+Old: The office is at 10 Abay Street, entrance from the yard. New: The office is now at 3 Satpayev Street → {"about": "office address", "new_about": "office address", "was": "10 Abay Street", "now": "3 Satpayev Street"}
+Old: The office is at 10 Abay Street, entrance from the yard. New: The warehouse is at 3 Satpayev Street → {"about": "office address", "new_about": "warehouse address", "was": null, "now": null}
+Old: Marat is the driver, call in the morning. New: The driver is now Aset → {"about": "who the driver is", "new_about": "who the driver is", "was": "Marat", "now": "Aset"}
+Old: Marat is the driver. New: Marat drives a Gazelle → {"about": "what Marat does", "new_about": "Marat's car", "was": null, "now": null}`,
+);
+
+const STILL = both(
+  `Перед тобой старая запись и то, что стало известно позже. Осталась ли старая запись верной целиком?
 
 Ответь одним словом:
 верна — новое о другом человеке, месте, предмете или деле, или только дополняет её;
-устарела — новое называет другое значение того же самого: другую должность того же человека, другой адрес того же склада, другую цену того же товара.`;
+устарела — новое называет другое значение того же самого: другую должность того же человека, другой адрес того же склада, другую цену того же товара.`,
+  `Here are an old entry and what became known later. Is the old entry still completely true?
 
-const FITS = `Агент поправил запись в памяти по словам пользователя. Проверь, сказал ли пользователь именно это.
+Answer with one word:
+true: the new information is about another person, place, thing or matter, or only adds to it;
+outdated: the new information gives another value of the same thing: another position of the same person, another address of the same warehouse, another price of the same product.`,
+);
+
+const FITS = both(
+  `Агент поправил запись в памяти по словам пользователя. Проверь, сказал ли пользователь именно это.
 
 Ответь одним словом:
 да — новое значение стоит на своём месте: пользователь говорил о том же самом;
-нет — пользователь говорил о другом: это значение не от того предмета, дела или человека.`;
+нет — пользователь говорил о другом: это значение не от того предмета, дела или человека.`,
+  `The agent corrected an entry in its memory according to the user's words. Check whether this is what the user said.
+
+Answer with one word:
+yes: the new value is in its place: the user spoke about the same thing;
+no: the user spoke about something else: this value belongs to another thing, matter or person.`,
+);
 
 interface Entry {
   text: string;
@@ -178,7 +227,12 @@ function repeats(memory: MemoryStore, now: () => Entry[], report: TidyReport): v
     })[0];
     if (!pair) return;
     const before = report.removed.length;
-    remove(memory, pair.a, `повтор: «${short(pair.wider.text)}»`, report);
+    remove(
+      memory,
+      pair.a,
+      say(`повтор: «${short(pair.wider.text)}»`, `repeats: “${short(pair.wider.text)}”`),
+      report,
+    );
     if (report.removed.length === before) return;
   }
 }
@@ -186,11 +240,17 @@ function repeats(memory: MemoryStore, now: () => Entry[], report: TidyReport): v
 /** Касалось одной задачи. Одному ответу модели не верим: нужен второй или признак в самих словах. */
 async function oneOff(o: TidyOptions, e: Entry, report: TidyReport): Promise<void> {
   if (!e.words || asked(e.words) || repeating(e.text)) return;
-  const about = `Запись: ${e.text}\n\nСлова пользователя:\n${e.words}`;
-  if (!/^\W*разов/i.test(plain(await o.ask(ONCE, about, 12)))) return;
-  if (!onlyNow(e.text, e.words) && !/^\W*[дежde](?!\p{L})/iu.test(plain(await o.ask(ABOUT, about, 4))))
+  const about = say(
+    `Запись: ${e.text}\n\nСлова пользователя:\n${e.words}`,
+    `Entry: ${e.text}\n\nThe user's words:\n${e.words}`,
+  );
+  if (!/^\W*(разов|temporary)/i.test(plain(await o.ask(inLang(ONCE), about, 12)))) return;
+  if (
+    !onlyNow(e.text, e.words) &&
+    !say(/^\W*[дежde](?!\p{L})/iu, /^\W*[efg](?!\p{L})/iu).test(plain(await o.ask(inLang(ABOUT), about, 4)))
+  )
     return;
-  remove(o.memory, e, "касалось только одной задачи", report);
+  remove(o.memory, e, say("касалось только одной задачи", "was only about one task"), report);
 }
 
 const plain = (answer: string) => answer.replace(/[*«"]/g, "").trim();
@@ -214,7 +274,7 @@ async function outdated(o: TidyOptions, now: () => Entry[], said: Said[], report
     for (const n of newer) {
       const next = await renewed(o, e, n);
       if (!next) continue;
-      const why = `изменилось: «${short(n.text)}»`;
+      const why = say(`изменилось: «${short(n.text)}»`, `changed: “${short(n.text)}”`);
       // новое значение уже есть отдельной записью, и больше прежняя ничего не говорила
       if (n.entry && repeated(next, n.entry)) {
         remove(o.memory, e, why, report);
@@ -234,7 +294,11 @@ async function outdated(o: TidyOptions, now: () => Entry[], said: Said[], report
 
 /** Запись с новым значением; null — менять нечего. Место показывает модель, правит и сверяет код. */
 async function renewed(o: TidyOptions, e: Entry, n: Said): Promise<string | null> {
-  const answer = await o.ask(SWAP, `Старая: ${e.text}\nНовое: ${n.text}`, 200);
+  const answer = await o.ask(
+    inLang(SWAP),
+    say(`Старая: ${e.text}\nНовое: ${n.text}`, `Old: ${e.text}\nNew: ${n.text}`),
+    200,
+  );
   let v: { was?: unknown; now?: unknown };
   try {
     v = JSON.parse(answer.slice(answer.indexOf("{"), answer.indexOf("}") + 1)) as typeof v;
@@ -244,13 +308,29 @@ async function renewed(o: TidyOptions, e: Entry, n: Said): Promise<string | null
   if (typeof v?.was !== "string" || typeof v.now !== "string") return null;
   const next = swapped(e.text, v.was, v.now, n.text);
   if (!next || next.length > MAX_ENTRY) return null;
-  const still = plain(await o.ask(STILL, `Старая запись: ${e.text}\n\nСтало известно: ${n.text}`, 8));
-  if (!/^\W*устар/i.test(still)) return null;
+  const still = plain(
+    await o.ask(
+      inLang(STILL),
+      say(
+        `Старая запись: ${e.text}\n\nСтало известно: ${n.text}`,
+        `Old entry: ${e.text}\n\nIt became known: ${n.text}`,
+      ),
+      8,
+    ),
+  );
+  if (!/^\W*(устар|outdated)/i.test(still)) return null;
   // значение могло встать не туда: «собирают командой berkut-7»
   const fits = plain(
-    await o.ask(FITS, `Было: ${e.text}\nСтало: ${next}\n\nПользователь сказал: ${n.text}`, 4),
+    await o.ask(
+      inLang(FITS),
+      say(
+        `Было: ${e.text}\nСтало: ${next}\n\nПользователь сказал: ${n.text}`,
+        `Was: ${e.text}\nNow: ${next}\n\nThe user said: ${n.text}`,
+      ),
+      4,
+    ),
   );
-  return /^\W*да(?!\p{L})/iu.test(fits) ? next : null;
+  return /^\W*(да|yes)(?!\p{L})/iu.test(fits) ? next : null;
 }
 
 /** Когда навыком последний раз пользовались; правка тоже считается. Выбранные человеком не в счёт. */
@@ -278,6 +358,12 @@ export function tidySkills(o: TidyOptions, report: TidyReport): void {
   const { skills } = o;
   if (!skills) return;
   for (const [name, idle] of skillsIdle(o.store, skills, o.now))
-    if (idle >= SKILL_ARCHIVE && skills.archive(name, `не был нужен ${Math.floor(idle / DAY)} дней`))
+    if (
+      idle >= SKILL_ARCHIVE &&
+      skills.archive(
+        name,
+        say(`не был нужен ${Math.floor(idle / DAY)} дней`, `not needed for ${Math.floor(idle / DAY)} days`),
+      )
+    )
       report.archived.push(name);
 }

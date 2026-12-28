@@ -12,6 +12,7 @@ import {
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { say } from "@harness/protocol";
 
 /**
  * Теневые снимки рабочей папки (P2-05, D-051). Отдельный git-каталог вне пользовательского `.git`:
@@ -105,7 +106,7 @@ export class Snapshots {
     return this.locked(cwd, async (repo) => {
       await this.recoverIn(repo);
       await this.git(repo, ["cat-file", "-e", `${target}^{tree}`]).catch(() => {
-        throw new SnapshotError(`Снимок ${target} не найден`);
+        throw new SnapshotError(say(`Снимок ${target} не найден`, `Snapshot ${target} not found`));
       });
       const backup = await this.writeTree(repo);
       writeAtomic(this.marker(repo), JSON.stringify({ target, backup } satisfies Pending));
@@ -372,10 +373,15 @@ export class Snapshots {
     try {
       work = await realpath(cwd);
     } catch {
-      throw new SnapshotError(`Папка не существует: ${cwd}`);
+      throw new SnapshotError(say(`Папка не существует: ${cwd}`, `The folder does not exist: ${cwd}`));
     }
     if (work === resolve(homedir()) || work === "/") {
-      throw new SnapshotError(`Снимки домашней и корневой папки не делаются: ${work}`);
+      throw new SnapshotError(
+        say(
+          `Снимки домашней и корневой папки не делаются: ${work}`,
+          `Snapshots of the home and root folders are not made: ${work}`,
+        ),
+      );
     }
     const id = createHash("sha256").update(work).digest("hex").slice(0, 16);
     const gitDir = join(this.dir, id);
@@ -439,7 +445,7 @@ export class Snapshots {
             reject(
               new SnapshotError(
                 code === "ENOENT"
-                  ? "git не найден: снимки недоступны"
+                  ? say("git не найден: снимки недоступны", "git not found: snapshots are unavailable")
                   : `git ${args[0]}: ${stderr.trim() || error.message}`,
               ),
             );

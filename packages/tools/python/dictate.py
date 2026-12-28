@@ -11,6 +11,7 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I убирает папку скрипта из путей
 
+from say import say  # noqa: E402
 from transcribe import CREDITS, RATE, Refused, blocks, said, speech  # noqa: E402
 
 LOUDEST = 8  # 160 мс: «да» короче секунды, а щелчок мыши короче 40 мс
@@ -23,10 +24,10 @@ def read(path):
     try:
         with wave.open(path) as w:
             if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (RATE, 1, 2):
-                raise Refused("Запись не в том виде: нужен звук 16 кГц, один канал.")
+                raise Refused(say("Запись не в том виде: нужен звук 16 кГц, один канал.", "Wrong recording format: 16 kHz, one channel is needed."))
             return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
     except (wave.Error, EOFError):
-        raise Refused("Запись повреждена.") from None
+        raise Refused(say("Запись повреждена.", "The recording is damaged.")) from None
 
 
 def recognize(pcm, model, hint=None):

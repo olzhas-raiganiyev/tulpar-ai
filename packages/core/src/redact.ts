@@ -38,6 +38,7 @@ const RULES: Array<[RegExp, string]> = [
   [new RegExp(`(?<n>${NAME})(?=${VALUE}*\\d)${VALUE}{6,}`, "giu"), `$<n>${MASK}`],
   [new RegExp(`(?<n>(?:password|passwd|passphrase|pwd)\\s*[:=]\\s*)${VALUE}{4,}`, "giu"), `$<n>${MASK}`],
   [/((?:парол\p{L}{0,2})(?:\s+[^\s:=]+){0,3}?\s*(?:[:=—–-]|это)\s*["'`«]?)[^\s"'`»•]{4,}/giu, `$1${MASK}`],
+  [/((?:password|passphrase|passcode)\s+(?:is|was)\s+["'`“]?)[^\s"'`”•]{4,}/giu, `$1${MASK}`],
   [/((?:парол\p{L}{0,2}|password|passcode)\s+)(?=\S*\d)(?=\S*\p{L})[^\s"'`»•]{6,}/giu, `$1${MASK}`],
   [
     /((?:секрет|токен|ключ)(?!\p{L})(?:\s+[^\s:=]+){0,3}?\s*(?:[:=—]|это)\s*["'`«]?)(?=\S*\d)(?=\S*\p{L})[^\s"'`»•]{6,}/giu,

@@ -613,7 +613,8 @@ export const en: Texts = {
     look: "Appearance",
     log: "Log",
     lang: "App language",
-    langAbout: "This changes the app itself, not the language of the agent’s replies.",
+    langAbout:
+      "The app and the agent’s own instructions switch to this language. The agent replies in the language you write in.",
     learn: "Remember from chats",
     learnAbout:
       "When the model is free, the agent rereads finished chats and saves what will be useful later to memory. You can see the entries on the “Memory” page and undo any of them. Chats that were skipped will be read when you turn this on again.",

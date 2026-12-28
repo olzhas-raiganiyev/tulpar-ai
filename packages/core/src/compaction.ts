@@ -1,4 +1,5 @@
 import type { Item } from "@harness/protocol";
+import { both } from "@harness/protocol";
 import { compactionView, PRUNE_MIN_CHARS, pruneArguments, prunedNote, replayArguments } from "./history.js";
 import type { HistoryEntry } from "./store/store.js";
 
@@ -230,7 +231,8 @@ export function lastBoundary(entries: HistoryEntry[]): number {
   return b;
 }
 
-export const SUMMARY_INSTRUCTION = `[Служебно: сжатие контекста] Контекст почти заполнен. Составь резюме всей работы выше, чтобы продолжить без старых сообщений: последние шаги и постановка задачи сохранятся дословно. Если выше уже есть резюме — обнови его, не теряя важного. Строго по шаблону:
+export const SUMMARY_INSTRUCTION = both(
+  `[Служебно: сжатие контекста] Контекст почти заполнен. Составь резюме всей работы выше, чтобы продолжить без старых сообщений: последние шаги и постановка задачи сохранятся дословно. Если выше уже есть резюме — обнови его, не теряя важного. Строго по шаблону:
 ## Цель
 ## Прогресс
 (что сделано и чем проверено)
@@ -241,4 +243,17 @@ export const SUMMARY_INSTRUCTION = `[Служебно: сжатие контек
 ## Следующие шаги
 ## Критичный контекст
 (точные имена, значения, ошибки, команды)
-Только резюме, без вызовов инструментов, не длиннее 400 слов.`;
+Только резюме, без вызовов инструментов, не длиннее 400 слов.`,
+  `[System note: context compression] The context is almost full. Write a summary of all the work above so that it can continue without the old messages: the last steps and the task itself will be kept word for word. If there is already a summary above, update it without losing anything important. Follow this template strictly:
+## Goal
+## Progress
+(what is done and how it was checked)
+## Decisions
+(what was chosen and why)
+## Files
+(paths and what matters or was changed in them)
+## Next steps
+## Critical context
+(exact names, values, errors, commands)
+Only the summary, no tool calls, at most 400 words. Write it in the user's language, keep the headings as they are.`,
+);

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ToolSchema } from "@harness/model";
+import { both, inLang, lang, say } from "@harness/protocol";
 import { fields as object, readConfig, updateConfig } from "./config-file.js";
 import { compactionView } from "./history.js";
 import { type MemoryLedger, readRaw, undoChange, writeLedgered } from "./ledger-file.js";
@@ -21,10 +22,12 @@ import type { HistoryEntry, MemoryLedgerEntry } from "./store/store.js";
 
 export const SKILL_VIEW = "skill_view";
 export const SKILL_MANAGE = "skill_manage";
-export const SKILLS_HEADER = "# Навыки";
-export const SKILLS_UPDATE_HEADER = "[Навыки обновились]";
+export const SKILLS_HEADER = both("# Навыки", "# Skills");
+export const SKILLS_UPDATE_HEADER = both("[Навыки обновились]", "[Skills have been updated]");
 
 const FILE = "SKILL.md";
+/** Перевод встроенного навыка (P7-05): лежит рядом, для модели это тот же навык и тот же путь. */
+const FILE_EN = "SKILL.en.md";
 const MAX_NAME = 64;
 const MAX_DESCRIPTION = 1024;
 /** Описание в навыке, который пишет агент: список лежит в префиксе каждого треда. */
@@ -55,7 +58,12 @@ export function builtinSkillsDir(): string {
     const dir = fileURLToPath(new URL(rel, import.meta.url));
     if (existsSync(join(dir, "docx", FILE))) return resolve(dir);
   }
-  throw new Error("Нет встроенных навыков (skills/docx/SKILL.md)");
+  throw new Error(
+    say(
+      "Нет встроенных навыков (skills/docx/SKILL.md)",
+      "The built-in skills are missing (skills/docx/SKILL.md)",
+    ),
+  );
 }
 
 /** Добавить встроенные навыки: демон, `harness run` и evals. */
@@ -118,14 +126,21 @@ function scalar(first: string, rest: string[]): string {
 /** Разобрать SKILL.md; строка — чем файл не подходит. Из frontmatter нужны только name и description. */
 export function parseSkill(text: string): { name: string; description: string; body: string } | string {
   const m = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text);
-  if (!m) return "нет frontmatter: файл должен начинаться с блока --- name, description ---";
+  if (!m)
+    return say(
+      "нет frontmatter: файл должен начинаться с блока --- name, description ---",
+      "no frontmatter: the file must start with a --- name, description --- block",
+    );
   const fields = new Map<string, string>();
   const lines = (m[1] ?? "").split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const kv = /^([A-Za-z][\w-]*):(?:[ \t]+(.*))?$/.exec(lines[i] ?? "");
     if (!kv) {
       if (/^\s*(#.*)?$/.test(lines[i] ?? "")) continue;
-      return `строка frontmatter не разобрана: «${(lines[i] ?? "").slice(0, 60)}»`;
+      return say(
+        `строка frontmatter не разобрана: «${(lines[i] ?? "").slice(0, 60)}»`,
+        `frontmatter line not understood: “${(lines[i] ?? "").slice(0, 60)}”`,
+      );
     }
     const rest: string[] = [];
     while (i + 1 < lines.length && /^(\s+\S|\s*$|- )/.test(lines[i + 1] ?? "")) rest.push(lines[++i] ?? "");
@@ -134,11 +149,24 @@ export function parseSkill(text: string): { name: string; description: string; b
   const name = fields.get("name") ?? "";
   const description = (fields.get("description") ?? "").replace(/\s+/g, " ").trim();
   if (!NAME.test(name) || name.length > MAX_NAME)
-    return `name «${name.slice(0, 80)}»: нужны строчные латинские буквы, цифры и дефисы, до ${MAX_NAME} символов`;
-  if (!description) return "нет description: одна фраза, что делает навык и когда его открывать";
-  if (description.length > MAX_DESCRIPTION) return `description длиннее ${MAX_DESCRIPTION} символов`;
+    return say(
+      `name «${name.slice(0, 80)}»: нужны строчные латинские буквы, цифры и дефисы, до ${MAX_NAME} символов`,
+      `name “${name.slice(0, 80)}”: use lowercase Latin letters, digits and hyphens, up to ${MAX_NAME} characters`,
+    );
+  if (!description)
+    return say(
+      "нет description: одна фраза, что делает навык и когда его открывать",
+      "no description: one phrase about what the skill does and when to open it",
+    );
+  if (description.length > MAX_DESCRIPTION)
+    return say(
+      `description длиннее ${MAX_DESCRIPTION} символов`,
+      `description is longer than ${MAX_DESCRIPTION} characters`,
+    );
   const body = (m[2] ?? "").trim();
-  return body ? { name, description, body } : "нет тела навыка после frontmatter";
+  return body
+    ? { name, description, body }
+    : say("нет тела навыка после frontmatter", "the skill has no body after the frontmatter");
 }
 
 const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
@@ -213,7 +241,8 @@ export class SkillStore {
 
   /** Включить или выключить навык (S-01). Действует и в открытых чатах: со следующего сообщения. */
   setOn(name: string, on: boolean, cwd: string): void {
-    if (!this.all(cwd).some((s) => s.name === name)) throw new Error(`Навыка ${name} нет`);
+    if (!this.all(cwd).some((s) => s.name === name))
+      throw new Error(say(`Навыка ${name} нет`, `There is no skill ${name}`));
     this.saveSettings((s) => ({ ...s, use: { ...object(s.use), [name]: on } }));
   }
 
@@ -227,7 +256,8 @@ export class SkillStore {
   }
 
   private saveSettings(next: (skills: Record<string, unknown>) => Record<string, unknown>): void {
-    if (!this.config) throw new Error("Выключатели навыков здесь не сохраняются");
+    if (!this.config)
+      throw new Error(say("Выключатели навыков здесь не сохраняются", "Skill switches are not saved here"));
     updateConfig(this.config, (cfg) => ({ ...cfg, skills: next(object(cfg.skills)) }));
   }
 
@@ -254,7 +284,10 @@ export class SkillStore {
   }
 
   private readFile(path: string, skillDir: string, root: string): string | null {
-    const real = contained(path, skillDir);
+    const own = this.builtin && resolve(root) === resolve(this.builtin);
+    const translated = own && lang() !== "ru" && basename(path) === FILE;
+    const real =
+      (translated ? contained(join(skillDir, FILE_EN), skillDir) : null) ?? contained(path, skillDir);
     if (!real || !contained(skillDir, root)) return null;
     try {
       return statSync(real).isFile() ? readFileSync(real, "utf8") : null;
@@ -268,7 +301,12 @@ export class SkillStore {
     const skill = this.all(cwd).find((s) => s.name === name);
     if (!skill) return fail(this.unknown(name, cwd));
     if (!skill.on)
-      return fail(`Навык ${name} выключен. Включить его может пользователь на странице «Навыки».`);
+      return fail(
+        say(
+          `Навык ${name} выключен. Включить его может пользователь на странице «Навыки».`,
+          `The skill ${name} is turned off. The user can turn it on on the “Skills” page.`,
+        ),
+      );
     return this.read(skill, args);
   }
 
@@ -283,14 +321,30 @@ export class SkillStore {
     const rel = file && file !== FILE ? relative(dir, resolve(dir, file)) : FILE;
     const text = this.readFile(join(dir, rel), dir, join(dir, ".."));
     const files = otherFiles(dir);
-    const extra = files.length ? `\n\nДругие файлы навыка (skill_view с file): ${files.join(", ")}` : "";
+    const extra = files.length
+      ? say(
+          `\n\nДругие файлы навыка (skill_view с file): ${files.join(", ")}`,
+          `\n\nOther files of the skill (skill_view with file): ${files.join(", ")}`,
+        )
+      : "";
     if (text === null || text.includes("\0"))
-      return fail(`В навыке ${name} нет текстового файла «${file}».${extra}`);
+      return fail(
+        say(
+          `В навыке ${name} нет текстового файла «${file}».${extra}`,
+          `The skill ${name} has no text file “${file}”.${extra}`,
+        ),
+      );
     const parsed = rel === FILE ? parseSkill(text) : null;
     const body = parsed && typeof parsed === "object" ? parsed.body : text;
-    const shown = body.length > MAX_FILE ? `${body.slice(0, MAX_FILE)}\n… [обрезано]` : body;
+    const shown =
+      body.length > MAX_FILE
+        ? say(`${body.slice(0, MAX_FILE)}\n… [обрезано]`, `${body.slice(0, MAX_FILE)}\n… [cut]`)
+        : body;
     return {
-      content: `Навык ${name}${rel === FILE ? ` — ${description}` : `, файл ${rel}`}\n\n${shown}${rel === FILE ? extra : ""}`,
+      content: say(
+        `Навык ${name}${rel === FILE ? ` — ${description}` : `, файл ${rel}`}\n\n${shown}${rel === FILE ? extra : ""}`,
+        `Skill ${name}${rel === FILE ? ` — ${description}` : `, file ${rel}`}\n\n${shown}${rel === FILE ? extra : ""}`,
+      ),
       isError: false,
     };
   }
@@ -304,28 +358,52 @@ export class SkillStore {
     const name = slug(args.name);
     const path = join(this.dir, name, FILE);
     if (!NAME.test(name) || name.length > MAX_NAME)
-      return fail("Нужен name: латиница, цифры и дефисы, например build-report.");
+      return fail(
+        say(
+          "Нужен name: латиница, цифры и дефисы, например build-report.",
+          "name is required: Latin letters, digits and hyphens, for example build-report.",
+        ),
+      );
     const existing = this.all(cwd).find((s) => s.name === name);
     const own = this.readFile(path, join(this.dir, name), this.dir);
 
     if (args.action === "create") {
-      if (own !== null) return fail(`Навык ${name} уже есть: открой его (skill_view) и поправь через patch.`);
+      if (own !== null)
+        return fail(
+          say(
+            `Навык ${name} уже есть: открой его (skill_view) и поправь через patch.`,
+            `The skill ${name} already exists: open it (skill_view) and correct it with patch.`,
+          ),
+        );
       if (existing?.source === "builtin")
         return fail(
-          `Навык ${name} встроенный. Дополнение сохрани под другим именем, например ${name}-notes.`,
+          say(
+            `Навык ${name} встроенный. Дополнение сохрани под другим именем, например ${name}-notes.`,
+            `The skill ${name} is built in. Save your addition under another name, for example ${name}-notes.`,
+          ),
         );
       const description = String(args.description ?? "")
         .replace(/\s+/g, " ")
         .trim();
       const body = String(args.content ?? "").trim();
       if (!description || !body)
-        return fail("Для create нужны description (когда открывать) и content (шаги).");
+        return fail(
+          say(
+            "Для create нужны description (когда открывать) и content (шаги).",
+            "create requires description (when to open it) and content (the steps).",
+          ),
+        );
       if (description.length > MAX_OWN_DESCRIPTION)
-        return fail(`description длиннее ${MAX_OWN_DESCRIPTION} символов: оставь одну фразу.`);
+        return fail(
+          say(
+            `description длиннее ${MAX_OWN_DESCRIPTION} символов: оставь одну фразу.`,
+            `description is longer than ${MAX_OWN_DESCRIPTION} characters: leave one phrase.`,
+          ),
+        );
       return this.save(
         name,
         `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}\n`,
-        "Создан",
+        say("Создан", "Created"),
         {
           action: "add",
           entryAfter: `${name}: ${description}`,
@@ -334,11 +412,19 @@ export class SkillStore {
       );
     }
     if (args.action !== "patch")
-      return fail(`Неизвестное действие «${String(args.action)}»: create или patch.`);
+      return fail(
+        say(
+          `Неизвестное действие «${String(args.action)}»: create или patch.`,
+          `Unknown action “${String(args.action)}”: create or patch.`,
+        ),
+      );
     if (own === null)
       return fail(
         existing
-          ? `Навык ${name} ${existing.source === "builtin" ? "встроенный" : "принадлежит проекту"}, его можно только читать.`
+          ? say(
+              `Навык ${name} ${existing.source === "builtin" ? "встроенный" : "принадлежит проекту"}, его можно только читать.`,
+              `The skill ${name} ${existing.source === "builtin" ? "is built in" : "belongs to the project"}, it is read-only.`,
+            )
           : this.unknown(name, cwd),
       );
     const from = String(args.old_text ?? "");
@@ -348,25 +434,39 @@ export class SkillStore {
       .trim();
     if (!from && !description)
       return fail(
-        "Для patch нужен old_text — точный фрагмент навыка, и new_text — замена; или новое description.",
+        say(
+          "Для patch нужен old_text — точный фрагмент навыка, и new_text — замена; или новое description.",
+          "patch requires old_text, an exact fragment of the skill, and new_text, the replacement; or a new description.",
+        ),
       );
     if (description.length > MAX_OWN_DESCRIPTION)
-      return fail(`description длиннее ${MAX_OWN_DESCRIPTION} символов: оставь одну фразу.`);
+      return fail(
+        say(
+          `description длиннее ${MAX_OWN_DESCRIPTION} символов: оставь одну фразу.`,
+          `description is longer than ${MAX_OWN_DESCRIPTION} characters: leave one phrase.`,
+        ),
+      );
     let text = own;
     if (from) {
       const n = own.split(from).length - 1;
       if (n !== 1)
         return fail(
           n === 0
-            ? `Фрагмента нет в навыке ${name}. Открой skill_view и скопируй точно.`
-            : `Фрагмент встречается ${n} раза: возьми длиннее.`,
+            ? say(
+                `Фрагмента нет в навыке ${name}. Открой skill_view и скопируй точно.`,
+                `The skill ${name} does not have this fragment. Open skill_view and copy it exactly.`,
+              )
+            : say(
+                `Фрагмент встречается ${n} раза: возьми длиннее.`,
+                `The fragment occurs ${n} times: take a longer one.`,
+              ),
         );
       // функция — чтобы `$&` в тексте не сработал как шаблон замены
       text = own.replace(from, () => to);
     }
     if (description) text = withDescription(text, description);
     const old = parseSkill(own);
-    const r = this.save(name, text, "Исправлен", {
+    const r = this.save(name, text, say("Исправлен", "Corrected"), {
       action: "replace",
       entryBefore: from || (typeof old === "string" ? "" : old.description),
       entryAfter: from ? to : description,
@@ -376,7 +476,10 @@ export class SkillStore {
     return left.length
       ? {
           ...r,
-          content: `${r.content}\n\nПрежние слова ещё есть в навыке. Если они тоже устарели — исправь и их (описание — параметром description):\n${left.join("\n")}`,
+          content: say(
+            `${r.content}\n\nПрежние слова ещё есть в навыке. Если они тоже устарели — исправь и их (описание — параметром description):\n${left.join("\n")}`,
+            `${r.content}\n\nThe old words are still in the skill. If they are outdated too, correct them as well (the description with the description parameter):\n${left.join("\n")}`,
+          ),
         }
       : r;
   }
@@ -387,24 +490,41 @@ export class SkillStore {
     verb: string,
     info: { action: "add" | "replace"; entryBefore?: string; entryAfter?: string } & MemoryOrigin,
   ): SkillResult {
-    if (text.length > MAX_FILE) return fail(`Не сохранено: навык длиннее ${MAX_FILE} символов.`);
+    if (text.length > MAX_FILE)
+      return fail(
+        say(
+          `Не сохранено: навык длиннее ${MAX_FILE} символов.`,
+          `Not saved: the skill is longer than ${MAX_FILE} characters.`,
+        ),
+      );
     const p = parseSkill(text);
-    if (typeof p === "string") return fail(`Не сохранено: ${p}.`);
-    if (p.name !== name) return fail("Не сохранено: name в навыке менять нельзя.");
+    if (typeof p === "string") return fail(say(`Не сохранено: ${p}.`, `Not saved: ${p}.`));
+    if (p.name !== name)
+      return fail(
+        say(
+          "Не сохранено: name в навыке менять нельзя.",
+          "Not saved: the name in a skill cannot be changed.",
+        ),
+      );
     const reason = scanMemoryText(text);
-    if (reason) return fail(`Не сохранено: ${reason}`);
+    if (reason) return fail(say(`Не сохранено: ${reason}`, `Not saved: ${reason}`));
     const path = join(this.dir, name, FILE);
     try {
       // подложенная ссылка увела бы запись из папки навыков
       if (lstatSync(join(this.dir, name)).isSymbolicLink())
-        return fail(`Папка навыка ${name} — ссылка, писать нельзя.`);
+        return fail(
+          say(
+            `Папка навыка ${name} — ссылка, писать нельзя.`,
+            `The folder of the skill ${name} is a link, writing there is not allowed.`,
+          ),
+        );
     } catch {
       // папки ещё нет
     }
     const change = writeLedgered(this.ledger, path, text, { ...info, source: "agent" });
     const sha256 = createHash("sha256").update(`${name}\n${p.description}`).digest("hex");
     return {
-      content: `${verb} навык ${name}: ${p.description}`,
+      content: say(`${verb} навык ${name}: ${p.description}`, `${verb} the skill ${name}: ${p.description}`),
       isError: false,
       skill: { path, sha256 },
       ...(change !== undefined ? { change } : {}),
@@ -413,7 +533,10 @@ export class SkillStore {
 
   private unknown(name: string, cwd: string): string {
     const names = this.list(cwd).map((s) => s.name);
-    return `Навыка «${name}» нет. Есть: ${names.join(", ") || "пока ни одного"}.`;
+    return say(
+      `Навыка «${name}» нет. Есть: ${names.join(", ") || "пока ни одного"}.`,
+      `There is no skill “${name}”. Available: ${names.join(", ") || "none yet"}.`,
+    );
   }
 
   /** Свой навык дословно; нет такого — пустая строка. */
@@ -425,14 +548,30 @@ export class SkillStore {
   edit(name: string, text: string, base: string): void {
     const run = () => {
       const now = this.text(name);
-      if (!NAME.test(name) || !now) throw new Error(`Своего навыка ${name} нет`);
-      if (now !== base) throw new Error("Навык успел измениться. Обнови страницу и повтори правку.");
+      if (!NAME.test(name) || !now)
+        throw new Error(say(`Своего навыка ${name} нет`, `There is no skill of yours called ${name}`));
+      if (now !== base)
+        throw new Error(
+          say(
+            "Навык успел измениться. Обнови страницу и повтори правку.",
+            "The skill has changed in the meantime. Refresh the page and make the change again.",
+          ),
+        );
       const next = text.trim() ? `${text.replace(/\s+$/, "")}\n` : null;
       if (next === now) return;
       const p = next === null ? null : parseSkill(next);
-      if (typeof p === "string") throw new Error(`Не сохранено: ${p}.`);
-      if (p && p.name !== name) throw new Error("Не сохранено: name в навыке менять нельзя.");
-      if (next && next.length > MAX_FILE) throw new Error(`Навык длиннее ${MAX_FILE} символов.`);
+      if (typeof p === "string") throw new Error(say(`Не сохранено: ${p}.`, `Not saved: ${p}.`));
+      if (p && p.name !== name)
+        throw new Error(
+          say(
+            "Не сохранено: name в навыке менять нельзя.",
+            "Not saved: the name in a skill cannot be changed.",
+          ),
+        );
+      if (next && next.length > MAX_FILE)
+        throw new Error(
+          say(`Навык длиннее ${MAX_FILE} символов.`, `The skill is longer than ${MAX_FILE} characters.`),
+        );
       const path = join(this.dir, name, FILE);
       const about = (t: string) => {
         const s = parseSkill(t);
@@ -457,7 +596,7 @@ export class SkillStore {
       this.save(
         name,
         `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}\n`,
-        before ? "Исправлен" : "Создан",
+        before ? say("Исправлен", "Corrected") : say("Создан", "Created"),
         { action: before ? "replace" : "add", entryAfter: `${name}: ${description}`, ...origin },
       );
     return this.ledger ? this.ledger.transaction(run) : run();
@@ -545,7 +684,7 @@ export class SkillStore {
 
   /** Отменить правку навыка: только последнюю, иначе шаги могут разойтись между собой. */
   undo(id: number): void {
-    if (!this.ledger) throw new Error("Журнал выключен: отменить нельзя");
+    if (!this.ledger) throw new Error(say("Журнал выключен: отменить нельзя", "The log is off: cannot undo"));
     const path = undoChange(
       this.ledger,
       id,
@@ -613,7 +752,7 @@ function otherFiles(dir: string): string[] {
     return readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile())
       .map((e) => relative(dir, join(e.parentPath, e.name)))
-      .filter((f) => f !== FILE && !f.split(sep).some((p) => p.startsWith(".")))
+      .filter((f) => f !== FILE && f !== FILE_EN && !f.split(sep).some((p) => p.startsWith(".")))
       .sort()
       .slice(0, 30);
   } catch {
@@ -624,7 +763,8 @@ function otherFiles(dir: string): string[] {
 export const skillRefs = (skills: Skill[]): MemoryRef[] =>
   skills.map(({ path, sha256 }) => ({ path, sha256 }));
 
-const line = (s: Skill) => `- ${s.name}${s.source === "project" ? " (проект)" : ""}: ${s.description}`;
+const line = (s: Skill) =>
+  `- ${s.name}${s.source === "project" ? say(" (проект)", " (project)") : ""}: ${s.description}`;
 
 /** Раздел снимка; null — навыков нет. */
 export function renderSkills(skills: Skill[]): string | null {
@@ -638,8 +778,11 @@ export function renderSkills(skills: Skill[]): string | null {
     if (used <= MAX_LIST) lines.push(l);
     else names.push(s.name);
   }
-  if (names.length) lines.push(`- ещё: ${names.join(", ")}`);
-  return `${SKILLS_HEADER}\nЗдесь только описания; порядок действий открывает skill_view.\n${lines.join("\n")}`;
+  if (names.length) lines.push(say(`- ещё: ${names.join(", ")}`, `- more: ${names.join(", ")}`));
+  return say(
+    `${inLang(SKILLS_HEADER)}\nЗдесь только описания; порядок действий открывает skill_view.\n${lines.join("\n")}`,
+    `${inLang(SKILLS_HEADER)}\nOnly descriptions here; skill_view opens the procedure.\n${lines.join("\n")}`,
+  );
 }
 
 /** `off` — пути выключенных: модели сказать точнее, чем «удалён». */
@@ -654,12 +797,14 @@ export function renderSkillsUpdate(
     ...skills.filter((s) => seen.get(s.path) !== s.sha256).map(line),
     ...known
       .filter((r) => !now.has(r.path))
-      .map(
-        (r) =>
+      .map((r) =>
+        say(
           `- ${r.path.split(sep).at(-2)}: ${off.has(r.path) ? "выключен" : "удалён"}, больше не используй`,
+          `- ${r.path.split(sep).at(-2)}: ${off.has(r.path) ? "turned off" : "deleted"}, do not use it any more`,
+        ),
       ),
   ];
-  return lines.length ? `${SKILLS_UPDATE_HEADER}\n${lines.join("\n")}` : null;
+  return lines.length ? `${inLang(SKILLS_UPDATE_HEADER)}\n${lines.join("\n")}` : null;
 }
 
 /** Какие навыки модель уже видит в треде: снимок и дельты, поверх — свои записи. */
@@ -680,13 +825,21 @@ export function knownSkills(entries: HistoryEntry[]): MemoryRef[] {
 
 export const skillViewSchema: ToolSchema = {
   name: SKILL_VIEW,
-  description:
+  description: both(
     'Открыть навык — проверенный порядок действий из блока «Навыки». Пример: {"name": "build-report"}',
+    'Open a skill: a proven procedure from the “Skills” block. Example: {"name": "build-report"}',
+  ),
   parameters: {
     type: "object",
     properties: {
-      name: { type: "string", description: "Имя из блока «Навыки»" },
-      file: { type: "string", description: "Другой файл навыка, если он назван в нём" },
+      name: { type: "string", description: both("Имя из блока «Навыки»", "Name from the “Skills” block") },
+      file: {
+        type: "string",
+        description: both(
+          "Другой файл навыка, если он назван в нём",
+          "Another file of the skill, if the skill mentions it",
+        ),
+      },
     },
     required: ["name"],
     additionalProperties: false,
@@ -695,29 +848,44 @@ export const skillViewSchema: ToolSchema = {
 
 export const skillManageSchema: ToolSchema = {
   name: SKILL_MANAGE,
-  description:
+  description: both(
     "Сохранить порядок действий как навык для будущих сессий: create — новый, patch — исправить место в своём навыке (замена точного фрагмента). " +
-    "content — Markdown с разделами: ## When to Use, ## Procedure (шаги и команды), ## Pitfalls, ## Verification. " +
-    'Пример: {"action": "patch", "name": "build-report", "old_text": "python3 old.py", "new_text": "python3 new.py"}',
+      "content — Markdown с разделами: ## When to Use, ## Procedure (шаги и команды), ## Pitfalls, ## Verification. " +
+      'Пример: {"action": "patch", "name": "build-report", "old_text": "python3 old.py", "new_text": "python3 new.py"}',
+    'Save a procedure as a skill for future sessions: create makes a new one, patch corrects a place in your own skill (replaces an exact fragment). content is Markdown with the sections ## When to Use, ## Procedure (steps and commands), ## Pitfalls, ## Verification. Example: {"action": "patch", "name": "build-report", "old_text": "python3 old.py", "new_text": "python3 new.py"}',
+  ),
   parameters: {
     type: "object",
     properties: {
       action: { type: "string", enum: ["create", "patch"] },
-      name: { type: "string", description: "Латиница и дефисы: build-report" },
+      name: {
+        type: "string",
+        description: both("Латиница и дефисы: build-report", "Latin letters and hyphens: build-report"),
+      },
       description: {
         type: "string",
-        description:
+        description: both(
           "Одна фраза: что делает и для каких просьб открывать, без деталей из шагов (create; patch — новое описание)",
+          "One phrase in the user's language: what it does and for which requests to open it, without details of the steps (create; patch: a new description)",
+        ),
       },
-      content: { type: "string", description: "create: тело навыка" },
-      old_text: { type: "string", description: "patch: точный фрагмент навыка" },
-      new_text: { type: "string", description: "patch: замена" },
+      content: { type: "string", description: both("create: тело навыка", "create: the body of the skill") },
+      old_text: {
+        type: "string",
+        description: both("patch: точный фрагмент навыка", "patch: an exact fragment of the skill"),
+      },
+      new_text: { type: "string", description: both("patch: замена", "patch: the replacement") },
     },
     required: ["action", "name"],
     additionalProperties: false,
   },
 };
 
-export const SKILLS_HINT = `
+export const SKILLS_HINT = both(
+  `
 - Задача подходит под описание из блока «Навыки» — первым делом открой навык через skill_view и следуй ему.
-- Пользователь объяснил порядок действий на будущее или ты нашёл неочевидный рабочий порядок для задачи, которая повторится, — сохрани его через skill_manage. Порядок изменился или навык ошибся — сразу исправь его через patch во всех местах. Навык расходится со старой сессией — верен навык. Одиночные факты и предпочтения — в memory, а не в навык.`;
+- Пользователь объяснил порядок действий на будущее или ты нашёл неочевидный рабочий порядок для задачи, которая повторится, — сохрани его через skill_manage. Порядок изменился или навык ошибся — сразу исправь его через patch во всех местах. Навык расходится со старой сессией — верен навык. Одиночные факты и предпочтения — в memory, а не в навык.`,
+  `
+- The task matches a description from the “Skills” block: first of all open the skill with skill_view and follow it.
+- The user explained a procedure for the future, or you found a non-obvious working procedure for a task that will repeat: save it with skill_manage. If the procedure changed or the skill was wrong, correct it right away with patch in every place. If a skill and an old session differ, the skill is right. Single facts and preferences go to memory, not to a skill.`,
+);

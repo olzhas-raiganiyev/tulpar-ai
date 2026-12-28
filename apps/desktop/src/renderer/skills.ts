@@ -40,7 +40,7 @@ export const skillTitle = (s: SkillView): { title: string; about: string } =>
 /** «Взял навык «Исследование»» — по записке, с которой навык пришёл в чат. */
 export function hintTitle(text: string): string {
   // не надпись: записку пишет ядро
-  const name = /из навыка ([a-z0-9-]+)/.exec(text)?.[1] ?? "";
+  const name = /(?:из навыка|from the skill) ([a-z0-9-]+)/.exec(text)?.[1] ?? "";
   return tr.skills.took(BUILTIN[name]?.title ?? name);
 }
 

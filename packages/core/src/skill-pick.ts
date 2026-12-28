@@ -1,4 +1,5 @@
 import type { ChatMessage } from "@harness/model";
+import { both, inLang } from "@harness/protocol";
 import { NUDGE_TEXT } from "./nudges.js";
 import { SKILL_VIEW, type Skill, type SkillStore } from "./skills.js";
 import type { HistoryEntry } from "./store/store.js";
@@ -8,10 +9,16 @@ import type { HistoryEntry } from "./store/store.js";
  * рассуждений открывала нужный в одном случае из четырёх, а на прямой вопрос отвечает верно. Поэтому
  * спрашивает программа, одним словом, и кладёт текст навыка сразу за сообщением.
  */
-const QUESTION = `[Служебно: на сообщение выше пока не отвечай. Есть готовые порядки работы:
+const QUESTION = both(
+  `[Служебно: на сообщение выше пока не отвечай. Есть готовые порядки работы:
 {list}
 
-Подходит ли один из них к последнему сообщению пользователя? Он нужен, если пользователь просит именно такую работу. Простой вопрос, перевод, короткая правка, разговор, создание письма или таблицы — «нет». Ответь одним словом: имя порядка или «нет».]`;
+Подходит ли один из них к последнему сообщению пользователя? Он нужен, если пользователь просит именно такую работу. Простой вопрос, перевод, короткая правка, разговор, создание письма или таблицы — «нет». Ответь одним словом: имя порядка или «нет».]`,
+  `[System note: do not answer the message above yet. There are ready procedures:
+{list}
+
+Does one of them fit the user's last message? It is needed if the user asks for exactly this kind of work. A simple question, a translation, a small correction, a conversation, writing a letter or making a spreadsheet is “no”. Reply with one word: the name of the procedure or “no”.]`,
+);
 
 /** «Да», «спасибо», «продолжай» — навык тут не выбирают. */
 const MIN_WORDS = 3;
@@ -35,7 +42,9 @@ export const pickQuestion = (messages: ChatMessage[], from: Skill[]): ChatMessag
   ...messages,
   {
     role: "user",
-    content: QUESTION.replace("{list}", () => from.map((s) => `- ${s.name} — ${s.description}`).join("\n")),
+    content: inLang(QUESTION).replace("{list}", () =>
+      from.map((s) => `- ${s.name} — ${s.description}`).join("\n"),
+    ),
   },
 ];
 
@@ -46,7 +55,7 @@ export function picked(reply: string, from: Skill[]): Skill | undefined {
 }
 
 export const pickedText = (skill: Skill, body: string, task: string): string =>
-  NUDGE_TEXT.skillPick
+  inLang(NUDGE_TEXT.skillPick)
     .replace("{name}", skill.name)
     .replace("{body}", () => body)
     .replace("{task}", () => task.slice(0, 600));

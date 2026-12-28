@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./lang": {
+      "types": "./dist/lang.d.ts",
+      "default": "./dist/lang.js"
     }
   },
   "files": [

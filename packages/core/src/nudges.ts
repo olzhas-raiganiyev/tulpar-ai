@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { both, inLang, say } from "@harness/protocol";
 import { sameWork } from "./learn-words.js";
 import { MEMORY } from "./memory.js";
 import { SKILL_MANAGE, SKILL_VIEW, type SkillStore } from "./skills.js";
@@ -41,21 +42,35 @@ export function loadNudgeOptions(home: string): NudgeOptions | false {
 }
 
 export const NUDGE_TEXT = {
-  memory:
+  memory: both(
     "[Служебно: проверка памяти. Если в разговоре выше пользователь назвал постоянное предпочтение, правило или факт, которого ещё нет в памяти, — сохрани его через memory. Если нет — ничего не делай. Об этой проверке не пиши; ответь на следующее сообщение пользователя как обычно.]",
-  skill:
+    "[System note: memory check. If in the conversation above the user named a lasting preference, rule or fact that is not in memory yet, save it with memory, in their words and language. If not, do nothing. Do not write about this check; answer the user's next message as usual.]",
+  ),
+  skill: both(
     "[Служебно: проверка навыков. Продолжай задачу пользователя как обычно. Если по пути нашёлся неочевидный порядок действий, который пригодится в других сессиях, — перед итоговым ответом сохрани его через skill_manage. Обычную работу навыком не сохраняй. Об этой проверке не пиши.]",
-  schedule:
+    "[System note: skill check. Continue the user's task as usual. If along the way you found a non-obvious procedure that will be useful in other sessions, save it with skill_manage before the final reply. Do not save ordinary work as a skill. Do not write about this check.]",
+  ),
+  schedule: both(
     "[Служебно: следующее сообщение отправлено само, по расписанию, которое составил пользователь. Сейчас его может не быть рядом. Доведи задачу до конца без вопросов: что можно решить самому, реши и напиши об этом в итоге. Команды bash и действия на сайтах ждут его разрешения, и работа на них встаёт: где хватает файловых инструментов и web_fetch, обойдись ими, а что без разрешения не сделать, оставь напоследок. Итог напиши так, чтобы он был понятен без остальной переписки. Если дальше пользователь напишет сам, значит, он уже рядом. Об этой записке не упоминай.]",
-  compaction:
+    "[System note: the next message was sent automatically, by a schedule the user set up. They may not be around now. Finish the task without questions: decide what you can yourself and mention it in the summary. bash commands and actions on websites wait for the user's permission, and the work stops there: where file tools and web_fetch are enough, use them, and leave what cannot be done without permission to the end. Write the summary so that it is clear without the rest of the conversation. If the user writes something themselves later, they are around again. Do not mention this note.]",
+  ),
+  compaction: both(
     "[Служебно: старая часть разговора сейчас будет заменена кратким резюме, и слова пользователя из неё пропадут. Перечитай каждое его сообщение целиком: нет ли там, кроме самой задачи, предпочтения, правила или факта на будущее («всегда», «на будущее», «у нас принято», «запомни»). Есть, а в памяти ещё нет — сохрани сейчас через memory его словами; порядок действий на будущее — через skill_manage. Сама задача и её условия («тесты не меняй»), содержание файлов, твои приёмы работы, язык и стиль ответов — не для памяти. Если кроме задачи пользователь ничего не говорил — ответь «нет».]",
-  undone:
+    "[System note: the old part of the conversation will now be replaced with a short summary, and the user's words will disappear from it. Read each of their messages in full: is there, besides the task itself, a preference, a rule or a fact for the future (“always”, “from now on”, “we usually”, “remember”)? If there is and it is not in memory yet, save it now with memory in their words and language; a procedure for the future goes to skill_manage. The task itself and its conditions (“do not change the tests”), file contents, your own working methods, the language and style of replies are not for memory. If the user said nothing besides the task, reply “no”.]",
+  ),
+  undone: both(
     "[Служебно: по твоему последнему ответу всё сделано или уже верно, но в этом ходе ты ничего не менял и не запускал, поэтому это не проверено. Пользователь видит прежние файлы. Открой то, о чём он просит, сделай работу инструментами и проверь результат. Потом ответь заново: только то, что есть на самом деле. Об этой записке не пиши.]",
-  skillHint:
+    "[System note: according to your last reply everything is done or already correct, but in this turn you changed nothing and ran nothing, so it has not been checked. The user sees the old files. Open what they are asking about, do the work with tools and check the result. Then reply again: only what is really there. Do not write about this note.]",
+  ),
+  skillHint: both(
     "[Служебно: похожую работу ты уже делал, вот её порядок из навыка {name}. Иди сразу по нему, а не разбирайся заново; даты, числа и имена файлов возьми из нового сообщения. Работа всё-таки другая — не обращай внимания. Об этой записке не пиши.]\n\n{body}\n\n[Конец навыка. Сейчас задача такая, даты и имена бери отсюда: «{task}»]",
+    "[System note: you have done similar work before, here is its procedure from the skill {name}. Follow it right away instead of figuring it out again; take the dates, numbers and file names from the new message. If the work is different after all, ignore it. Do not write about this note.]\n\n{body}\n\n[End of the skill. The task now is this, take the dates and names from here: “{task}”]",
+  ),
   /** Навык выбран среди включённых человеком (S-03); в истории это тоже `skillHint`. */
-  skillPick:
+  skillPick: both(
     "[Служебно: для такой работы пользователь включил готовый порядок, вот он из навыка {name}. Это весь текст, открывать его через skill_view не нужно. Выполни его по пунктам, ни одного не пропускай. Об этой записке не пиши.]\n\n{body}\n\n[Конец навыка. Задача: «{task}»]",
+    "[System note: for this kind of work the user has turned on a ready procedure, here it is from the skill {name}. This is the full text, there is no need to open it with skill_view. Follow it point by point, do not skip any. Do not write about this note.]\n\n{body}\n\n[End of the skill. The task: “{task}”]",
+  ),
 } as const;
 export type NudgeKind = Exclude<keyof typeof NUDGE_TEXT, "skillPick">;
 
@@ -97,10 +112,16 @@ export function skillHint(message: string, skills: SkillStore, entries: HistoryE
     (item.type === "nudge" && item.kind === "skillHint" && item.text.includes(` ${name}.`)) ||
     (item.type === "toolCall" && item.tool === SKILL_VIEW && item.arguments.includes(`"${name}"`));
   if (entries.some(known)) return null;
-  if (archived && !skills.restore(name, "снова понадобился")) return null;
+  if (archived && !skills.restore(name, say("снова понадобился", "needed again"))) return null;
   const body = skills.view({ name }, skills.dir).content;
-  const shown = body.length > MAX_HINT ? `Он длинный: открой его через skill_view, name: ${name}.` : body;
-  return NUDGE_TEXT.skillHint
+  const shown =
+    body.length > MAX_HINT
+      ? say(
+          `Он длинный: открой его через skill_view, name: ${name}.`,
+          `It is long: open it with skill_view, name: ${name}.`,
+        )
+      : body;
+  return inLang(NUDGE_TEXT.skillHint)
     .replace("{name}", name)
     .replace("{body}", () => shown)
     .replace("{task}", () => message.slice(0, 600));

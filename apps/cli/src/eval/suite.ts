@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserHost } from "@harness/browser";
 import type { Harness, Sandbox, StepInfo } from "@harness/core";
-import type { Item } from "@harness/protocol";
+import { type Item, lang } from "@harness/protocol";
 import type { Io } from "../config.js";
 import { type HiddenBrowser, startHiddenBrowser } from "./browser.js";
 import { chatUsesWeb, seedChat, seedRecords } from "./chat.js";
@@ -572,7 +572,7 @@ function memorySummary(rows: TaskRow[]): Partial<SuiteSummary> {
 function writeReports(summary: SuiteSummary, rows: TaskRow[], o: SuiteOptions): void {
   mkdirSync(o.resultsDir, { recursive: true });
   // имя собирается вручную: точки в «qwen3.8» не должны съедаться (BUG-005)
-  const setPart = `${summary.set === "v1" ? "" : `${summary.set}-`}${summary.context_window ? `ctx${summary.context_window}-` : ""}${summary.compaction ? "" : "nocompact-"}${summary.explore ? "explore-" : ""}${o.memory === undefined || o.memory === (summary.set === "memory") ? "" : o.memory ? "mem-" : "nomem-"}${o.idealMemory ? "ideal-" : ""}${o.learn ? "review-" : ""}${o.tidy ? "cleaned-" : ""}`;
+  const setPart = `${summary.set === "v1" ? "" : `${summary.set}-`}${summary.context_window ? `ctx${summary.context_window}-` : ""}${summary.compaction ? "" : "nocompact-"}${summary.explore ? "explore-" : ""}${o.memory === undefined || o.memory === (summary.set === "memory") ? "" : o.memory ? "mem-" : "nomem-"}${o.idealMemory ? "ideal-" : ""}${o.learn ? "review-" : ""}${o.tidy ? "cleaned-" : ""}${lang() === "ru" ? "" : `${lang()}-`}`;
   const base = join(
     o.resultsDir,
     `harness-${setPart}${summary.model.replace(/\//g, "_")}-${summary.effort}-${o.stamp}`,

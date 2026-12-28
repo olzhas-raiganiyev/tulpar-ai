@@ -3,6 +3,9 @@
 //   1) русский текст в строках, регулярках и разметке мимо словаря;
 //   2) любые слова прямо в разметке и в подписях (title, aria-label, placeholder, alt);
 //   3) словарь, прочитанный при загрузке модуля: такая надпись не сменится вместе с языком.
+// В коде агента (P7-05) обе надписи стоят рядом: say(ru, en) внутри функций, both(ru, en) у констант. Там он находит:
+//   4) русский текст без английской пары или в самой английской половине;
+//   5) say() при загрузке модуля и константу both(), прочитанную без inLang(): язык у них не сменится.
 // Исключение — комментарий «не надпись: почему» в той же строке, строкой выше или в начале файла.
 // Что ключи обоих языков совпадают, проверяют типы (en: Texts) и тест словарей.
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -17,6 +20,9 @@ const { parseSync } = await import(
 
 /** Где искать: папка целиком или отдельный файл. */
 const PLACES = ["apps/desktop/src", "packages/protocol/src"];
+/** Код агента: тексты модели, карточки и ошибки. Регулярки не трогаем: они узнают слова человека и модели. */
+const AGENT = ["packages/core/src", "packages/tools/src", "packages/model/src", "packages/browser/src"];
+const READERS = new Set(["inLang", "english", "sameText", "allInLang"]);
 const LABELS = new Set(["title", "aria-label", "placeholder", "alt", "label"]);
 /** Названия клавиш и код одинаковы на всех языках. */
 const SAME = new Set(["kbd", "code"]);
@@ -26,12 +32,20 @@ const words = /\p{L}{2,}/u;
 
 const walk = (p) => (statSync(p).isDirectory() ? readdirSync(p).flatMap((n) => walk(join(p, n))) : [p]);
 
-const files = PLACES.flatMap((p) => walk(join(root, p))).filter(
-  (f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !/\/texts\//.test(f),
-);
+const sources = (places) =>
+  places
+    .flatMap((p) => walk(join(root, p)))
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !/\/(texts|__tests__)\//.test(f));
+const agent = new Set(sources(AGENT));
 
 const found = [];
-for (const file of files) {
+/** Имена констант both() во всех файлах агента: их читают и из соседних. */
+const pairs = new Set();
+for (const file of agent)
+  for (const m of readFileSync(file, "utf8").matchAll(/^(?:export )?const (\w+)(?:: string)? = both\(/gm))
+    pairs.add(m[1]);
+
+for (const file of [...sources(PLACES), ...agent]) {
   const code = readFileSync(file, "utf8");
   const { program, errors, comments } = parseSync(file, code);
   if (errors.length) {
@@ -54,6 +68,54 @@ for (const file of files) {
     const line = lineOf(node.start);
     if (!exempt.has(line)) found.push({ file: relative(root, file), line, why, text: text.trim() });
   };
+  const calls = (node, name) => node?.type === "CallExpression" && node.callee.name === name;
+  /** `half` — в какой половине пары мы стоим: "ru", "en" или вне её. */
+  const visitAgent = (node, inFunction, parent, half) => {
+    if (
+      !node ||
+      typeof node.type !== "string" ||
+      /^(TS(Type|Literal|Interface|Union)|Import|Export(All|Specifier))/.test(node.type)
+    )
+      return;
+    // пометка перед объявлением — про него целиком
+    if (/Declaration|Property|Statement/.test(node.type) && exempt.has(lineOf(node.start))) return;
+    const inside = inFunction || /Function|MethodDefinition/.test(node.type);
+    const text =
+      node.type === "Literal" && typeof node.value === "string"
+        ? node.value
+        : node.type === "TemplateElement"
+          ? (node.value.cooked ?? "")
+          : "";
+    if (cyrillic.test(text) && text.length > 1 && half !== "ru")
+      add(node, text, half ? "русский текст в английской половине" : "русский текст без пары");
+    if (calls(node, "say") && !inFunction)
+      add(node, code.slice(node.start, node.end), "say() при загрузке модуля");
+    if (
+      node.type === "Identifier" &&
+      pairs.has(node.name) &&
+      !new RegExp(`const ${node.name} =(?! both\\()`).test(code) &&
+      half !== "ru" &&
+      !(parent?.type === "CallExpression" && READERS.has(parent.callee.name)) &&
+      !(parent?.type === "VariableDeclarator" && parent.id === node) &&
+      !(parent?.type === "ConditionalExpression" && half === "read")
+    )
+      add(node, node.name, "константа both() без inLang()");
+    const isPair = calls(node, "say") || calls(node, "both");
+    const reads = node.type === "CallExpression" && READERS.has(node.callee.name);
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "type" || key === "start" || key === "end") continue;
+      const list = Array.isArray(value) ? value : [value];
+      list.forEach((v, i) => {
+        if (!v || typeof v !== "object") return;
+        const part = key !== "arguments" ? half : isPair ? (i ? "en" : "ru") : reads ? "read" : half;
+        visitAgent(v, inside, node, part);
+      });
+    }
+  };
+  if (agent.has(file)) {
+    visitAgent(program, false);
+    continue;
+  }
   const visit = (node, inFunction, parent) => {
     if (!node || typeof node.type !== "string") return;
     if (/^TS(Type|Literal|Interface|Union)/.test(node.type) && node.type !== "TSTypeAssertion") return;

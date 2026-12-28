@@ -1,3 +1,4 @@
+import { say } from "@harness/protocol/lang";
 import { ModelError } from "./errors.js";
 
 export interface LoadedInstance {
@@ -69,17 +70,31 @@ export async function discoverModels(
     try {
       return await f(url, init);
     } catch (e) {
-      throw new ModelError("network", `Сервер недоступен (${url}): ${(e as Error).message}`, {
-        retryable: true,
-      });
+      throw new ModelError(
+        "network",
+        say(
+          `Сервер недоступен (${url}): ${(e as Error).message}`,
+          `The server is unavailable (${url}): ${(e as Error).message}`,
+        ),
+        {
+          retryable: true,
+        },
+      );
     }
   };
 
   const rich = await get(`${serverOrigin(baseUrl)}/api/v1/models`);
   if (rich.status === 401 || rich.status === 403) {
-    throw new ModelError("http", `Нужна авторизация (HTTP ${rich.status}): задайте токен LM Studio`, {
-      status: rich.status,
-    });
+    throw new ModelError(
+      "http",
+      say(
+        `Нужна авторизация (HTTP ${rich.status}): задайте токен LM Studio`,
+        `Authorisation is required (HTTP ${rich.status}): set the LM Studio token`,
+      ),
+      {
+        status: rich.status,
+      },
+    );
   }
   if (rich.ok) {
     const json = (await rich.json()) as { models?: LmStudioModel[] };
@@ -146,7 +161,13 @@ async function post(
   try {
     res = await (opts.fetch ?? fetch)(url, { method: "POST", headers, body: JSON.stringify(body) });
   } catch (e) {
-    throw new ModelError("network", `Сервер недоступен (${url}): ${(e as Error).message}`);
+    throw new ModelError(
+      "network",
+      say(
+        `Сервер недоступен (${url}): ${(e as Error).message}`,
+        `The server is unavailable (${url}): ${(e as Error).message}`,
+      ),
+    );
   }
   const text = await res.text().catch(() => "");
   if (!res.ok) throw new ModelError("http", `HTTP ${res.status}: ${errorText(text)}`, { status: res.status });
@@ -158,7 +179,7 @@ function errorText(text: string): string {
     const message = typeof error === "string" ? error : error?.message;
     if (message) return message;
   } catch {}
-  return text.slice(0, 300) || "(пустой ответ)";
+  return text.slice(0, 300) || say("(пустой ответ)", "(empty reply)");
 }
 
 /** Загрузить модель: POST /api/v1/models/load у LM Studio. Ответ приходит, когда она уже в памяти. */

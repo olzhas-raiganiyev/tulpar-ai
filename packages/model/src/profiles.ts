@@ -24,6 +24,8 @@ export interface ModelProfile {
   notes: string;
 }
 
+// не надпись: заметки для разработчика
+// не надпись: заметки для разработчика
 export const PROFILES: readonly ModelProfile[] = [
   {
     id: "qwen3.8-27b",

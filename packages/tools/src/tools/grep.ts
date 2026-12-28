@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { both, say } from "@harness/protocol/lang";
 import { z } from "zod";
 import { defineTool } from "../define.js";
 import { ToolError } from "../types.js";
@@ -34,7 +35,11 @@ function exec(file: string, args: string[], cwd: string, signal: AbortSignal): P
           return;
         }
         if (error && (error as NodeJS.ErrnoException).code === "ENOENT") {
-          reject(new ToolError(`Не найдена программа поиска ${file}`));
+          reject(
+            new ToolError(
+              say(`Не найдена программа поиска ${file}`, `The search program ${file} was not found`),
+            ),
+          );
           return;
         }
         const code = typeof error?.code === "number" ? error.code : error ? 2 : 0;
@@ -46,15 +51,25 @@ function exec(file: string, args: string[], cwd: string, signal: AbortSignal): P
 
 export const grep = defineTool({
   name: "grep",
-  description:
+  description: both(
     "Искать регулярное выражение в содержимом файлов (рекурсивно, без node_modules/.git). Вывод: путь:строка:текст. " +
-    'Пример: {"pattern": "def main"}. Пример с фильтром: {"pattern": "TODO", "path": "/ws/src", "include": "*.ts", "ignore_case": true}',
+      'Пример: {"pattern": "def main"}. Пример с фильтром: {"pattern": "TODO", "path": "/ws/src", "include": "*.ts", "ignore_case": true}',
+    'Search file contents with a regular expression (recursively, without node_modules/.git). Output: path:line:text. Example: {"pattern": "def main"}. Example with a filter: {"pattern": "TODO", "path": "/ws/src", "include": "*.ts", "ignore_case": true}',
+  ),
   params: z
     .object({
-      pattern: z.string().min(1).describe("Регулярное выражение"),
-      path: z.string().optional().describe("Файл или папка, по умолчанию рабочая"),
-      include: z.string().optional().describe("Маска файлов, например *.py"),
-      ignore_case: z.boolean().optional().describe("Без учёта регистра"),
+      pattern: z.string().min(1).describe(both("Регулярное выражение", "Regular expression")),
+      path: z
+        .string()
+        .optional()
+        .describe(
+          both("Файл или папка, по умолчанию рабочая", "File or folder, the working folder by default"),
+        ),
+      include: z
+        .string()
+        .optional()
+        .describe(both("Маска файлов, например *.py", "File pattern, for example *.py")),
+      ignore_case: z.boolean().optional().describe(both("Без учёта регистра", "Ignore case")),
     })
     .strict(),
   example: { pattern: "def main", path: "/ws" },
@@ -78,9 +93,17 @@ export const grep = defineTool({
       r = await exec("/usr/bin/grep", a, env.ws.root, env.signal);
     }
     if (r.code === 1)
-      return { content: "(совпадений нет)", metadata: { matches: 0, engine: rg ? "rg" : "grep" } };
+      return {
+        content: say("(совпадений нет)", "(no matches)"),
+        metadata: { matches: 0, engine: rg ? "rg" : "grep" },
+      };
     if (r.code !== 0)
-      throw new ToolError(`grep: ${r.err.trim() || `код ${r.code}`}. Проверь регулярное выражение.`);
+      throw new ToolError(
+        say(
+          `grep: ${r.err.trim() || `код ${r.code}`}. Проверь регулярное выражение.`,
+          `grep: ${r.err.trim() || `code ${r.code}`}. Check the regular expression.`,
+        ),
+      );
     const root = env.ws.root;
     const lines = r.out
       .split("\n")
@@ -89,7 +112,12 @@ export const grep = defineTool({
       .map((l) => (l.length > 400 ? `${l.slice(0, 400)}…` : l))
       .sort();
     const more =
-      lines.length > MAX_LINES ? `\n… ещё ${lines.length - MAX_LINES} совпадений, сузь запрос` : "";
+      lines.length > MAX_LINES
+        ? say(
+            `\n… ещё ${lines.length - MAX_LINES} совпадений, сузь запрос`,
+            `\n… ${lines.length - MAX_LINES} more matches, narrow the query`,
+          )
+        : "";
     return {
       content: lines.slice(0, MAX_LINES).join("\n") + more,
       metadata: { matches: lines.length, engine: rg ? "rg" : "grep" },

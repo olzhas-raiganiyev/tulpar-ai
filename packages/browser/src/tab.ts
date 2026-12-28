@@ -1,4 +1,5 @@
 import type { BrowserCommand, BrowserEvent } from "@harness/protocol";
+import { lang, say } from "@harness/protocol";
 import {
   chooseOption,
   fieldValue,
@@ -85,7 +86,10 @@ export interface ActOptions {
 const sameLines = (a: string[], b: string[]) => a.length === b.length && a.every((l, i) => l === b[i]);
 
 const localRefusal = (host: string) =>
-  `Адрес ведёт на ${host}: это твой Mac или домашняя сеть, для сайтов она закрыта. Обхода нет`;
+  say(
+    `Адрес ведёт на ${host}: это твой Mac или домашняя сеть, для сайтов она закрыта. Обхода нет`,
+    `The address leads to ${host}: that is your Mac or home network, which is closed to websites. There is no way around it`,
+  );
 
 interface Session {
   /** Главный фрейм сессии: у вкладки — её страница, у фрейма с чужого сайта — он сам. */
@@ -100,7 +104,9 @@ const MAX_FRAMES = 12;
 const MAX_DEPTH = 3;
 const WORLD = "harness";
 
-const abortError = () => new DOMException("Прервано", "AbortError");
+/** Функции внутри страницы языка не знают: им его передают. */
+const notRu = () => lang() !== "ru";
+const abortError = () => new DOMException(say("Прервано", "Interrupted"), "AbortError");
 
 /** Одна вкладка агента: открыть адрес, дождаться загрузки, прочитать страницу вместе с фреймами. */
 export class Tab {
@@ -180,7 +186,7 @@ export class Tab {
   }
 
   async close(): Promise<void> {
-    this.end("вкладка закрыта");
+    this.end(say("вкладка закрыта", "the tab is closed"));
     await this.host.close(this.id).catch(() => {});
   }
 
@@ -204,7 +210,12 @@ export class Tab {
         await this.until(() => this.offered !== undefined, Date.now() + 500, signal);
         const f = this.offered as OfferedFile | undefined;
         const what = f ? ` ${f.name}${f.type ? ` (${f.type})` : ""}` : "";
-        throw new BrowserError(`По этому адресу не страница, а файл${what}. Он не сохранён`);
+        throw new BrowserError(
+          say(
+            `По этому адресу не страница, а файл${what}. Он не сохранён`,
+            `This address is not a page but a file${what}. It was not saved`,
+          ),
+        );
       }
       if (this.closedPage) throw new BrowserError(localRefusal(this.closedPage));
       if (r.errorText) throw new BrowserError(`${netError(r.errorText)}: ${url}`);
@@ -261,7 +272,7 @@ export class Tab {
 
   /** Что за элемент под номером из последнего снимка и что сделает нажатие. */
   async inspect(ref: number, signal?: AbortSignal): Promise<Target> {
-    return await this.call(this.frameOf(ref), inspectElement, [ref], signal);
+    return await this.call(this.frameOf(ref), inspectElement, [ref, notRu()], signal);
   }
 
   /** Строки фрейма, в котором стоит элемент: что человек увидит рядом с кнопкой. */
@@ -290,7 +301,7 @@ export class Tab {
   async type(ref: number, text: string, enter: boolean, o: ActOptions = {}): Promise<Acted> {
     const frame = this.frameOf(ref);
     const r = await this.act(o, enter ? this.times.changeMs : 300, async () => {
-      const ready = await this.call(frame, prepareField, [ref, text], o.signal);
+      const ready = await this.call(frame, prepareField, [ref, text, notRu()], o.signal);
       if (typeof ready === "object") throw new BrowserError(ready.error);
       if (ready === "insert") await this.input("Input.insertText", { text }, o.signal);
       if (!enter) return;
@@ -306,7 +317,7 @@ export class Tab {
   async select(ref: number, option: string, o: ActOptions = {}): Promise<Acted> {
     const frame = this.frameOf(ref);
     return await this.act(o, 300, async () => {
-      const r = await this.call(frame, chooseOption, [ref, option], o.signal);
+      const r = await this.call(frame, chooseOption, [ref, option, notRu()], o.signal);
       if ("error" in r) throw new BrowserError(r.error);
     });
   }
@@ -324,7 +335,13 @@ export class Tab {
       entries: { id: number; url: string }[];
     };
     const prev = h.entries[h.currentIndex - 1];
-    if (!prev || prev.url === "about:blank") throw new BrowserError("Назад идти некуда: это первая страница");
+    if (!prev || prev.url === "about:blank")
+      throw new BrowserError(
+        say(
+          "Назад идти некуда: это первая страница",
+          "There is nowhere to go back to: this is the first page",
+        ),
+      );
     return await this.act(o, this.times.changeMs, async () => {
       await this.send("Page.navigateToHistoryEntry", { entryId: prev.id }, { signal: o.signal });
     });
@@ -376,7 +393,8 @@ export class Tab {
     file: string,
     o: { maxBytes: number; signal?: AbortSignal | undefined },
   ): Promise<Downloaded> {
-    if (!this.host.download) throw new BrowserError("Скачивания здесь нет");
+    if (!this.host.download)
+      throw new BrowserError(say("Скачивания здесь нет", "Downloads are not available here"));
     try {
       return await this.host.download(this.id, url, file, o);
     } catch (e) {
@@ -466,7 +484,7 @@ export class Tab {
         };
         break;
       case "Host.blocked": {
-        const host = URL.parse(String(p.url))?.host ?? "локальный адрес";
+        const host = URL.parse(String(p.url))?.host ?? say("локальный адрес", "local address");
         if (p.type === "submit") this.stopped = host;
         else if (p.type === "mainFrame") this.closedPage = host;
         else if (this.closedParts.size < 20) this.closedParts.add(host);
@@ -477,7 +495,7 @@ export class Tab {
         this.changed ||= this.taken;
         break;
       case "Host.closed":
-        this.end(String(p.reason ?? "страница упала"));
+        this.end(String(p.reason ?? say("страница упала", "the page crashed")));
     }
     for (const w of [...this.waiters]) w();
   }
@@ -494,9 +512,15 @@ export class Tab {
     params: Record<string, unknown> = {},
     o: SendOptions = {},
   ): Promise<unknown> {
-    if (this.gone) throw new BrowserError(`Вкладки больше нет: ${this.gone}`);
+    if (this.gone)
+      throw new BrowserError(say(`Вкладки больше нет: ${this.gone}`, `The tab is gone: ${this.gone}`));
     if (this.taken && /^Input\./.test(method) && params.type !== "mouseReleased")
-      throw new BrowserError("Страницей начал управлять пользователь, действие не закончено");
+      throw new BrowserError(
+        say(
+          "Страницей начал управлять пользователь, действие не закончено",
+          "The user has taken control of the page, the action was not finished",
+        ),
+      );
     return await this.host.send(this.id, method, params, { timeoutMs: this.times.commandMs, ...o });
   }
 
@@ -515,7 +539,10 @@ export class Tab {
 
   private main(): FrameAt {
     const f = this.last?.frames[0];
-    if (!f) throw new BrowserError("Страница ещё не открыта: начни с open");
+    if (!f)
+      throw new BrowserError(
+        say("Страница ещё не открыта: начни с open", "No page is open yet: start with open"),
+      );
     return f;
   }
 
@@ -524,7 +551,10 @@ export class Tab {
     const f = this.last?.frames.find((x) => x.refs?.includes(ref));
     if (!f)
       throw new BrowserError(
-        `Элемента #${ref} на странице нет. Возьми номер из последнего ответа или покажи страницу заново: read`,
+        say(
+          `Элемента #${ref} на странице нет. Возьми номер из последнего ответа или покажи страницу заново: read`,
+          `There is no element #${ref} on the page. Take a number from the last reply or show the page again: read`,
+        ),
       );
     return f;
   }
@@ -543,7 +573,12 @@ export class Tab {
     } catch (e) {
       if (signal?.aborted || this.gone || !/context|session|navigated or closed/i.test((e as Error).message))
         throw e;
-      throw new BrowserError("Страница успела смениться: номера старые, покажи её заново через read");
+      throw new BrowserError(
+        say(
+          "Страница успела смениться: номера старые, покажи её заново через read",
+          "The page has already changed: the numbers are old, show it again with read",
+        ),
+      );
     }
   }
 
@@ -566,22 +601,31 @@ export class Tab {
     for (let f = frame; f.parent; f = f.parent) chain.push(f);
     for (const f of [...chain].reverse())
       await this.call(f.parent as FrameAt, showFrame, [f.index ?? 0], signal);
-    await this.call(frame, findSpot, [ref, true], signal);
+    await this.call(frame, findSpot, [ref, true, notRu()], signal);
     let prev: Spot | undefined;
     for (let i = 0; ; i++) {
       await this.sleep(50, signal);
-      let p = await this.call(frame, findSpot, [ref, false], signal);
+      let p = await this.call(frame, findSpot, [ref, false, notRu()], signal);
       for (const f of chain) {
         if (p.hidden || p.covered) break;
-        p = await this.call(f.parent as FrameAt, throughFrame, [f.index ?? 0, p.x, p.y], signal);
+        p = await this.call(f.parent as FrameAt, throughFrame, [f.index ?? 0, p.x, p.y, notRu()], signal);
       }
       const still = prev && Math.abs(prev.x - p.x) + Math.abs(prev.y - p.y) < 2;
       if ((still && !p.hidden && !p.covered) || i >= 6) {
         if (look) return p;
-        if (p.hidden) throw new BrowserError(`Элемент #${ref} не виден на странице, нажать его нельзя`);
+        if (p.hidden)
+          throw new BrowserError(
+            say(
+              `Элемент #${ref} не виден на странице, нажать его нельзя`,
+              `Element #${ref} is not visible on the page, it cannot be clicked`,
+            ),
+          );
         if (p.covered)
           throw new BrowserError(
-            `Элемент #${ref} не нажать: поверх него «${p.covered}». Сначала закрой это или ответь на него`,
+            say(
+              `Элемент #${ref} не нажать: поверх него «${p.covered}». Сначала закрой это или ответь на него`,
+              `Element #${ref} cannot be clicked: “${p.covered}” covers it. Close that or answer it first`,
+            ),
           );
         return p;
       }
@@ -680,7 +724,8 @@ export class Tab {
 
   private async until(ready: () => boolean, deadline: number, signal?: AbortSignal): Promise<boolean> {
     while (!ready()) {
-      if (this.gone) throw new BrowserError(`Вкладки больше нет: ${this.gone}`);
+      if (this.gone)
+        throw new BrowserError(say(`Вкладки больше нет: ${this.gone}`, `The tab is gone: ${this.gone}`));
       const left = deadline - Date.now();
       if (left <= 0) return false;
       await this.sleep(left, signal, true);
@@ -719,7 +764,7 @@ export class Tab {
   /** Страница сменилась посреди чтения — дождаться новой и прочитать её. */
   private async retry<T>(work: (frame: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
     for (let attempt = 1; ; attempt++) {
-      if (!this.frame) throw new BrowserError("Во вкладке ещё нет страницы");
+      if (!this.frame) throw new BrowserError(say("Во вкладке ещё нет страницы", "The tab has no page yet"));
       try {
         return await work(this.frame);
       } catch (e) {
@@ -753,7 +798,7 @@ export class Tab {
     const o = { ...(session ? { session } : {}), signal };
     const context = await this.world(frameId, o);
     const read = (await this.run(
-      `(${String(readPage)})(${count.next}, ${reading})`,
+      `(${String(readPage)})(${count.next}, ${reading}, ${notRu()})`,
       context,
       o,
     )) as FrameRead;
@@ -818,7 +863,10 @@ export class Tab {
     };
     if (r.exceptionDetails)
       throw new Error(
-        `Чтение страницы: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`,
+        say(
+          `Чтение страницы: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`,
+          `Reading the page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`,
+        ),
       );
     return r.result?.value;
   }

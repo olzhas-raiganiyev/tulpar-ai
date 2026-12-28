@@ -23,6 +23,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
+    "@harness/protocol": "workspace:*",
     "undici": "8.14.1"
   }
 }

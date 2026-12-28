@@ -1,4 +1,5 @@
 import type { ChatMessage } from "@harness/model";
+import { say } from "@harness/protocol";
 
 /**
  * Испорченные слова в русском ответе (BUG-066): модель вставляет в слово кусок другого языка («Чудotron»,
@@ -25,6 +26,7 @@ const FILE = /\.[a-z][a-z0-9]{0,4}$/i;
 const STUCK = new RegExp(`(?<=\\p{Script=Cyrillic}[.,])(?=${FOREIGN})`, "u");
 
 /** Союз или предлог, к которому приклеилось слово: «иwindowsill». Модель в замене его часто теряет. */
+// не надпись: русские предлоги
 const PREFIX = new RegExp(
   `^(?:или|и|а|но|не|на|за|в|с|со|к|от|до|из|о|об|по|у|для)(?=[a-z]|${FOREIGN})`,
   "iu",
@@ -43,6 +45,7 @@ const ALIEN = new RegExp(`^${FOREIGN}+$`, "u");
 /** «Суши (寿司)», «东京» в кавычках — написано нарочно. */
 const QUOTED = /[«"“(['`]$/u;
 /** Речь о другом языке или он в чате уже есть: отдельные иероглифы там на месте. */
+// не надпись: слова из чата
 const ABOUT_LANGUAGE = new RegExp(
   `${FOREIGN}|иерогл|кандзи|перев[её]|язык|япон|кита|коре[йя]|араб|тайск`,
   "iu",
@@ -99,11 +102,19 @@ export function wordsQuestion(chat: ChatMessage[], answer: string, words: string
     { role: "assistant", content: answer },
     {
       role: "user",
-      content: `Исправь в своём ответе испорченные слова: внутрь попал кусок другого языка или слиплись два слова.
+      // не надпись: в английском указании русские слова — пример
+      content: say(
+        `Исправь в своём ответе испорченные слова: внутрь попал кусок другого языка или слиплись два слова.
 
 ${words.map((w, i) => `${i + 1}. ${w} (место: …${around(answer, w)}…)`).join("\n")}
 
 Напиши только исправленные слова тем же списком: строк — ${words.length}, в каждой номер и правильный вариант по-русски, который встанет на то же место по смыслу и форме. Сам ответ не повторяй, ничего не поясняй. Например, для «1. илиWindow» строка будет «1. или окно». Названия и принятые термины оставь как есть.`,
+        `Correct the broken words in your reply: a piece of another language got inside or two words ran together.
+
+${words.map((w, i) => `${i + 1}. ${w} (place: …${around(answer, w)}…)`).join("\n")}
+
+Write only the corrected words as the same list: ${words.length} lines, each with the number and the correct Russian word that fits the same place in meaning and form. Do not repeat the reply itself, do not explain anything. For example, for “1. илиWindow” the line will be “1. или окно”. Leave names and established terms as they are.`,
+      ),
     },
   ];
 }

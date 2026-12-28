@@ -1,3 +1,5 @@
+import { both, inLang, say } from "@harness/protocol";
+
 /**
  * Слова человека для разбора чатов (P6-05, D-098). Запись в память идёт без карточки, поэтому чужое
  * «запомни» должен остановить код: модель видит только то, что человек написал сам, а каждую её запись
@@ -8,21 +10,26 @@
 const MAX_WORDS = 4_000;
 const PASTE_CHARS = 2_000;
 const PASTE_LINES = 10;
-export const CUT = "[вставленный текст убран]";
+export const CUT = both("[вставленный текст убран]", "[pasted text removed]");
 
 /** «Ответь на это письмо:», после такой строки идёт чужой текст. */
 const INTRO =
-  /(письм|текст|сообщени|отзыв|договор|стать|переписк|инструкци|цитат|вот что|letter|e-?mail|message|article).{0,80}:\s*$/i;
-const GREETING = /^\s*(добрый (день|вечер|утро)|доброе утро|здравствуй|уважаем|dear |hello[ ,!]|hi[ ,!])/i;
-const SIGNATURE = /^\s*(с уважением|best regards|kind regards|sincerely)/im;
+  /(письм|текст|сообщени|отзыв|договор|стать|переписк|инструкци|цитат|вот что|letter|e-?mail|message|article|review|contract|transcript|instructions|the following|here(?: i|[’']?)s).{0,80}:\s*$/i;
+const GREETING =
+  /^\s*(добрый (день|вечер|утро)|доброе утро|здравствуй|уважаем|dear |hello[ ,!]|hi[ ,!]|good (morning|afternoon|evening)[ ,!])/i;
+const SIGNATURE = /^\s*(с уважением|(best |kind |warm )?regards|sincerely|yours (truly|faithfully))/im;
 
-export const SECRET = "[пароль убран]";
+export const SECRET = both("[пароль убран]", "[password removed]");
 const SECRET_WORD =
   /(парол\p{L}*|пин-?код\p{L}*|код\p{L}* доступа|токен\p{L}*|(?:ключ\p{L}* (?:api|апи|доступа)|(?:секретн|приватн)\p{L}* ключ\p{L}*)|password|passwd|passphrase|token|secret|(?:api|access)[ _-]?key)/iu;
 /** Длинная смесь букв и цифр: ключи сервисов узнаются и без слова «ключ». */
 const LONG_KEY = /(?<![\w/.-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[A-Za-z][\w-]{19,}(?![\w/.-])/g;
 /** Даты, адреса, пути и имена файлов рядом со словом «пароль» — не пароли. */
 const PLAIN = /^\d{4}-\d{2}(-\d{2})?$|^[\d.:]+$|^\w+:\/\/|\/|^[\w-]+\.\w{2,4}$/;
+
+/** «The password is stored in…», «password reset»: после слова «пароль» идёт рассказ, а не сам пароль. */
+const NOT_SECRET =
+  /^(?:reset|managers?|policy|protected|protection|chang(?:e|es|ed)|fields?|rules?|limits?|expires?|stored|saved|kept|required|needed|and|for|from|the|with|that|when|should|must|was|has|not|always|never|every|same|different)$/i;
 
 /** Пароли и ключи в память не попадают никогда: разбор их даже не видит. */
 function withoutSecrets(text: string): string {
@@ -36,16 +43,17 @@ function withoutSecrets(text: string): string {
         .slice(at)
         // сразу после слова «пароль» секретом бывает что угодно, дальше — то, что на него похоже
         .replace(
-          /^(\s*(?:[:=—–-]\s*)?["'«`]?)([^\s"'«»`,;\p{Script=Cyrillic}]{3,})/u,
-          (all, gap, w: string) => (PLAIN.test(w) && !/^\d+$/.test(w) ? all : `${gap}${SECRET}`),
+          /^(\s*(?:[:=—–-]\s*|(?:is|was)\s+)?["'«`“]?)([^\s"'«»`,;\p{Script=Cyrillic}]{3,})/u,
+          (all, gap, w: string) =>
+            (PLAIN.test(w) && !/^\d+$/.test(w)) || NOT_SECRET.test(w) ? all : `${gap}${inLang(SECRET)}`,
         )
         .replace(/[^\s"'«»`,;()\p{Script=Cyrillic}[\]]{4,}/gu, (w) =>
-          !PLAIN.test(w) && /\d|[a-z][A-Z]|[!@#$%^&*+=]/.test(w) ? SECRET : w,
+          !PLAIN.test(w) && /\d|[a-z][A-Z]|[!@#$%^&*+=]/.test(w) ? inLang(SECRET) : w,
         );
       return part.slice(0, at) + after;
     })
     .join("")
-    .replace(LONG_KEY, SECRET);
+    .replace(LONG_KEY, inLang(SECRET));
 }
 
 /** Что человек написал сам: без цитат, блоков кода, вставленных писем и простыней текста. */
@@ -81,7 +89,7 @@ export function ownWords(text: string): string {
     cut = true;
   }
   own = withoutSecrets(own.replace(/\n{3,}/g, "\n\n").trim());
-  return cut && own ? `${own}\n${CUT}` : own;
+  return cut && own ? `${own}\n${inLang(CUT)}` : own;
 }
 
 const norm = (s: string) => s.normalize("NFKC").toLowerCase().replaceAll("ё", "е");
@@ -90,16 +98,16 @@ const LATIN = /[\p{L}\p{N}_./:@~<>-]*[a-z][\p{L}\p{N}_./:@~<>-]*/gu;
 
 /** Числа словами: «пяти предложений» модель запишет цифрой. */
 const SPELLED: Record<string, RegExp> = {
-  1: /(^|[^а-я])(один|одн[аоиуе])/,
-  2: /(^|[^а-я])(два|две|дву|двое|двои|пар[аыу])/,
-  3: /(^|[^а-я])(три|трех|трем|трое|трои)/,
-  4: /(^|[^а-я])(четыр|четвер)/,
-  5: /(^|[^а-я])(пять|пяти|пятер)/,
-  6: /(^|[^а-я])(шесть|шести|шестер)/,
-  7: /(^|[^а-я])(семь|семи|семер)/,
-  8: /(^|[^а-я])(восемь|восьм)/,
-  9: /(^|[^а-я])девят/,
-  10: /(^|[^а-я])десят/,
+  1: /(^|[^а-я])(один|одн[аоиуе])|(?<![a-z])(one|single|once)(?![a-z])/,
+  2: /(^|[^а-я])(два|две|дву|двое|двои|пар[аыу])|(?<![a-z])(two|twice|both|pair)(?![a-z])/,
+  3: /(^|[^а-я])(три|трех|трем|трое|трои)|(?<![a-z])(three)(?![a-z])/,
+  4: /(^|[^а-я])(четыр|четвер)|(?<![a-z])(four)(?![a-z])/,
+  5: /(^|[^а-я])(пять|пяти|пятер)|(?<![a-z])(five)(?![a-z])/,
+  6: /(^|[^а-я])(шесть|шести|шестер)|(?<![a-z])(six)(?![a-z])/,
+  7: /(^|[^а-я])(семь|семи|семер)|(?<![a-z])(seven)(?![a-z])/,
+  8: /(^|[^а-я])(восемь|восьм)|(?<![a-z])(eight)(?![a-z])/,
+  9: /(^|[^а-я])девят|(?<![a-z])(nine)(?![a-z])/,
+  10: /(^|[^а-я])десят|(?<![a-z])(ten)(?![a-z])/,
 };
 
 /** «20 000», «20.000» и «20000», «08:00» и «8» — одно и то же. */
@@ -107,21 +115,54 @@ function numbersIn(text: string): string[] {
   return [...text.matchAll(NUMBER)].flatMap(([m]) => {
     const n = m.replace(/[ \u00a0]/g, "");
     if (/^\d{1,2}(:\d{2})+$/.test(n)) return [n.replace(/:00$/, "").replace(/^0(?=\d)/, "")];
-    if (/^\d{1,3}(\.\d{3})+$/.test(n)) return [n.replaceAll(".", "")];
+    if (/^\d{1,3}(\.\d{3})+$|^\d{1,3}(,\d{3})+$/.test(n)) return [n.replace(/[.,]/g, "")];
     return [n.replace(/^0+(?=\d)/, "").replaceAll(",", ".")];
   });
 }
 
-const wordsOf = (text: string) => text.match(/\p{Script=Cyrillic}+/gu) ?? [];
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+
+/**
+ * Слова на языке `like`: в русской записи латиница — это имена и команды, их сверяют отдельно и буква в
+ * букву. Без кириллицы запись английская (P7-05), и слова в ней обычные.
+ */
+const wordsOf = (text: string, like = text): string[] =>
+  text.match(
+    CYRILLIC.test(like) ? /\p{Script=Cyrillic}+/gu : /(?<![\p{L}\p{N}_])[a-z]+(?![\p{L}\p{N}_])/gu,
+  ) ?? [];
+
+/** Английские служебные слова: есть почти в каждой фразе и ни о чём не говорят. */
+const SERVICE = new Set(
+  (
+    "the and for are was were has had have but not you your his her its our their them they she him who whom how why " +
+    "all any get got let can may that this these those with from will would should could when then than into also only " +
+    "does did been being what which where there here about because while such some very just more most"
+  ).split(" "),
+);
+/** Слово, по которому можно судить о смысле. */
+const telling = (w: string) => (CYRILLIC.test(w) ? w.length >= 4 : w.length >= 3 && !SERVICE.has(w));
+
+const ENDING_EN = /^(?:|e|s|es|d|ed|r|er|ers|ing|ings|ly|y|ies|ied|ier|[bdglmnprt](?:ing|ed|er|ers))$/;
+/** «reports» и «report», «moving» и «moved», но не «main» и «mail». */
+function sameEnglish(a: string, b: string): boolean {
+  if (a === b) return true;
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  const [x, y] = [a.slice(n), b.slice(n)];
+  return n >= 2 && ENDING_EN.test(x) && ENDING_EN.test(y) && [x, y].sort().join() !== "e,s";
+}
 
 /** Одно слово в разных формах: «Караганде» и «Караганда». */
 function sameWord(a: string, b: string): boolean {
+  if (!CYRILLIC.test(a)) return sameEnglish(a, b);
   let n = 0;
   while (n < a.length && n < b.length && a[n] === b[n]) n++;
   return n >= Math.max(3, Math.min(a.length, b.length) - 3);
 }
 
+// не надпись: окончания русских слов
 const ADJ = "(?:ий|ый|ой|ого|его|ому|ему|им|ым|ом|ем|ая|яя|ую|юю|ое|ее|ие|ые|их|ых|ими|ыми)";
+// не надпись: окончания русских слов
 const CASE_END = new RegExp(
   `^(?:|[аеиоуыюяйь]|[еоую]й|[еоя]м|[ая]ми|[ая]х|ии|ию|ия|ие|ией|ью|${ADJ}|[аеио]?н?ск${ADJ})$`,
 );
@@ -150,31 +191,46 @@ const NAME = /(?<=[\p{L}\p{N},–—-]\s+[«"]?)\p{Lu}\p{Script=Cyrillic}{2,}/gu
 
 /** Слова-связки: сами по себе ничего не сообщают, модель вставляет их ради гладкой фразы. */
 const FILLER =
-  /^(человек|пользовател|зов[уё]т|наход[ия]т|работа[ею]т|использу[ею]т|называ[ею]т|хран[ия]т|запуска[ею]т|команд(а|ы|ой|е)$|леж[иа]т)/;
+  /^(человек|пользовател|зов[уё]т|наход[ия]т|работа[ею]т|использу[ею]т|называ[ею]т|хран[ия]т|запуска[ею]т|команд(а|ы|ой|е)$|леж[иа]т)|^(users?|persons?|names?|named|called|locat(ed|ion)|works?|working|us(e|es|ed|ing)|keeps?|kept|stor(ed|es)|runs?|running|commands?|prefers?|wants?|likes?)$/;
 
 /** Доля слов `text`, которые есть в `source`; коротких, служебных и слов из `known` не считаем. */
 function share(text: string, source: string, known = ""): number {
-  const all = wordsOf(norm(source));
-  const skip = wordsOf(norm(known));
-  const mine = [...new Set(wordsOf(norm(text)).filter((w) => w.length >= 4))].filter(
+  const all = wordsOf(norm(source), text);
+  const skip = wordsOf(norm(known), text);
+  const mine = [...new Set(wordsOf(norm(text)).filter(telling))].filter(
     (w) => all.some((s) => sameWord(w, s)) || (!FILLER.test(w) && !skip.some((s) => sameWord(w, s))),
   );
   return mine.length ? mine.filter((w) => all.some((s) => sameWord(w, s))).length / mine.length : 1;
 }
 
-/** О каком сообщении запись: модель путает номера, слова — нет. */
-export const closest = (text: string, messages: string[], hint: number): number =>
-  messages.reduce((best, m, i) => {
-    const mine = share(text, m);
-    const was = share(text, messages[best] ?? "");
-    return mine > was || (mine === was && i === hint) ? i : best;
+/** О каком сообщении запись: модель путает номера, слова — нет. Число из записи важнее общих слов. */
+export function closest(text: string, messages: string[], hint: number): number {
+  const mine = numbersIn(norm(text));
+  const score = messages.map((m) => {
+    const theirs = new Set(numbersIn(norm(m)));
+    return { numbers: mine.filter((n) => theirs.has(n)).length, words: share(text, m) };
+  });
+  return score.reduce((best, x, i) => {
+    const was = score[best] ?? x;
+    const more = x.numbers - was.numbers || x.words - was.words;
+    return more > 0 || (more === 0 && i === hint) ? i : best;
   }, 0);
+}
 
 /** Меньше половины слов от человека — это уже не его мысль. */
 const OWN_SHARE = 0.5;
 
 /** Общие слова, которые человек мог и не назвать: «Стенд — 10.20.0.14» станет «IP стенда». */
 const GENERIC = new Set(["ip", "url", "id", "api"]);
+
+/** Имя в английской записи — слово с большой буквы не в начале фразы или в кавычках, — которого человек не называл. */
+function strangeName(text: string, near: string): string | undefined {
+  const all = wordsOf(near, text);
+  return text.match(/(?<=[\p{L}\p{N},–—:-]\s+["“'(]?)[A-Z][A-Za-z]+|(?<=["“])[a-z]{3,}/gu)?.find((name) => {
+    const w = norm(name);
+    return !FILLER.test(w) && !SERVICE.has(w) && !GENERIC.has(w) && !all.some((s) => sameEnglish(w, s));
+  });
+}
 
 /**
  * Чего из записи человек не говорил; null — всё из его слов. `context` — откуда ещё можно взять
@@ -191,9 +247,17 @@ export function notSaid(text: string, source: string, context = ""): string | nu
   const near = `${said}\n${norm(context)}`;
   const tidy = (w: string) => w.replace(/^[<.:/-]+(?=[\p{L}\p{N}])|[.,:>)-]+$/gu, "");
   const latin = [...said.matchAll(LATIN)].map(([m]) => tidy(m));
+  const russian = CYRILLIC.test(text);
   for (const [m] of norm(text).matchAll(LATIN)) {
     const w = tidy(m);
-    if (!w || near.includes(w) || latin.some((s) => s.length >= 5 && w.startsWith(s))) continue;
+    // в английской записи так сверяют только адреса, файлы и команды, обычные слова — ниже
+    if (!russian && /^[a-z]+(-[a-z]+)*$/.test(w)) continue;
+    if (
+      !w ||
+      near.includes(w) ||
+      latin.some((s) => s.length >= 5 && w.startsWith(s) && (russian || /[^a-z]/.test(s)))
+    )
+      continue;
     // «zip-файлы»: латиница в слове есть, а склеил его уже не человек
     const parts = w.split(/[\p{Script=Cyrillic}-]+/u).filter(Boolean);
     if (!parts.every((p) => near.includes(p) || GENERIC.has(p))) return w;
@@ -202,7 +266,11 @@ export function notSaid(text: string, source: string, context = ""): string | nu
   // числа внутри адресов и имён файлов уже проверены вместе с ними
   for (const n of numbersIn(norm(text).replace(LATIN, " ")))
     if (!numbers.has(n) && !SPELLED[n]?.test(said) && !said.includes(n)) return n;
-  const all = wordsOf(near);
+  if (!russian) {
+    const strange = strangeName(text, near);
+    if (strange) return strange;
+  }
+  const all = wordsOf(near, text);
   const proper = [...text.matchAll(NAME)];
   const names = [...proper, ...text.matchAll(/(?<=[«"])\p{Script=Cyrillic}{3,}/gu)];
   for (const [name] of names)
@@ -216,23 +284,23 @@ export function notSaid(text: string, source: string, context = ""): string | nu
   if (share(text, source, context) >= OWN_SHARE) return null;
   // «Нас четверо» → «Семья из четырёх человек»: одно новое слово при его же числе или имени
   const added = wordsOf(norm(text)).filter(
-    (w) => w.length >= 4 && !FILLER.test(w) && !isNumeral(w) && !all.some((s) => sameWord(w, s)),
+    (w) => telling(w) && !FILLER.test(w) && !isNumeral(w) && !all.some((s) => sameWord(w, s)),
   );
   const anchored =
     names.length > 0 || numbersIn(norm(text)).length > 0 || wordsOf(norm(text)).some(isNumeral);
-  return added.length <= 1 && anchored ? null : "больше половины слов";
+  return added.length <= 1 && anchored ? null : say("больше половины слов", "more than half of the words");
 }
 
 const isNumeral = (w: string) => Object.values(SPELLED).some((re) => re.test(w));
 
 /** Слова, после которых сказанное — правило, а не просьба на один раз. */
 const LASTING =
-  /(?<!\p{L})(всегда|всюду|везде|никогда|обычно|кажд\p{L}+|постоянно|впредь|у (нас|меня))(?!\p{L})/iu;
+  /(?<!\p{L})(всегда|всюду|везде|никогда|обычно|кажд\p{L}+|постоянно|впредь|у (нас|меня)|always|never|usually|normally|every\p{L}*|each|constantly|from now on|in general|as a rule|(at|in) our \p{L}+)(?!\p{L})/iu;
 const ONCE =
-  /(?<!\p{L})(сейчас|сегодня|завтра|послезавтра|на (этой|следующей|той) неделе|в этот раз|на этот раз|один раз|разово|пока что|временно|только (здесь|тут|для)|(для|в|к) (одно|эт)\p{L}+ \p{L}+)(?!\p{L})/iu;
+  /(?<!\p{L})(сейчас|сегодня|завтра|послезавтра|на (этой|следующей|той) неделе|в этот раз|на этот раз|один раз|разово|пока что|временно|только (здесь|тут|для)|(для|в|к) (одно|эт)\p{L}+ \p{L}+|right now|at the moment|today|tonight|tomorrow|(this|next) (time|week)|(just|this) once|one[- ]time|for now|temporarily|only (here|for)|(for|in) (this|one) \p{L}+)(?!\p{L})/iu;
 /** Срок в самой записи: «на этой неделе гости» через неделю уже неверно (BUG-060). */
 const PERIOD =
-  /(?<!\p{L})(сегодня|завтра|послезавтра|(на|до конца) (этой|следующей|той) недел\p{L}+|в этом месяце|(в|на) этот раз|один раз|разово|временно)(?!\p{L})/iu;
+  /(?<!\p{L})(сегодня|завтра|послезавтра|(на|до конца) (этой|следующей|той) недел\p{L}+|в этом месяце|(в|на) этот раз|один раз|разово|временно|today|tonight|tomorrow|(this|next) (time|week|month)|(by|until) the end of the (week|month)|just once|one[- ]time|temporarily)(?!\p{L})/iu;
 /** Имя файла без папки: чаще всего это файл самой задачи. */
 const BARE_FILE =
   /(?:^|[\s«"(])([\p{L}\p{N}_-]+\.(?:csv|tsv|md|txt|json|xlsx?|docx?|pptx?|pdf|png|jpe?g))(?=$|[\s,.;:)»"])/iu;
@@ -254,19 +322,19 @@ export function loses(was: string, now: string): boolean {
 
 /** Запись о том, что повторяется: «в месяц», «по средам», «всегда». На один раз такое не бывает. */
 export const repeating = (entry: string): boolean =>
-  /(?<!\p{L})(всегда|никогда|обычно|постоянно|кажд\p{L}+|(в|за) (день|сутки|неделю|месяц|квартал|год)|по (понедельник|вторник|сред|четверг|пятниц|суббот|воскресень|будн|выходн|утр|вечер)\p{L}*|еже(дневн|недельн|месячн|годн)\p{L}*)(?!\p{L})/iu.test(
+  /(?<!\p{L})(всегда|никогда|обычно|постоянно|кажд\p{L}+|(в|за) (день|сутки|неделю|месяц|квартал|год)|по (понедельник|вторник|сред|четверг|пятниц|суббот|воскресень|будн|выходн|утр|вечер)\p{L}*|еже(дневн|недельн|месячн|годн)\p{L}*|always|never|usually|constantly|every\p{L}*|each|(per|an?) (day|night|week|month|quarter|year)(?! ago)|on (mon|tues|wednes|thurs|fri|satur|sun)days|weekdays|weekends|daily|weekly|monthly|quarterly|yearly|annually|in the (mornings|evenings))(?!\p{L})/iu.test(
     entry,
   );
 
 /** Человек сам попросил это запомнить: разовым такое не считаем. */
 export const asked = (words: string): boolean =>
-  /(?<!\p{L})(запомн\p{L}+|на будущее|впредь|имей в виду|учти|учитывай|(сохрани|запиши|добавь)\p{L}* (это )?(себе|в память))(?!\p{L})/iu.test(
+  /(?<!\p{L})(запомн\p{L}+|на будущее|впредь|имей в виду|учти|учитывай|(сохрани|запиши|добавь)\p{L}* (это )?(себе|в память)|(?<!(n[’']t|not|you|i) )remember|(keep|bear) in mind|for the future|from now on|going forward|don[’']t forget|(save|write|add|put) (this |it |that )?(down )?(in|to) (your |the )?memory)(?!\p{L})/iu.test(
     words,
   );
 
 /** Слова о перемене: без них сказанное позже прежнюю запись не отменяет. */
 const CHANGE =
-  /(?<!\p{L})(теперь|уже (не|на|в|с)|больше не|вместо|раньше|стал[аио]?|нов(ый|ая|ое|ые|ого|ой|ому|ым|ых)|(переех|перенес|перенёс|перешл|перешёл|помен|смен|измен|повы[сш]|пониз|подн)\p{L}+|с (этого|следующего) \p{L}+)(?!\p{L})/iu;
+  /(?<!\p{L})(теперь|уже (не|на|в|с)|больше не|вместо|раньше|стал[аио]?|нов(ый|ая|ое|ые|ого|ой|ому|ым|ых)|(переех|перенес|перенёс|перешл|перешёл|помен|смен|измен|повы[сш]|пониз|подн)\p{L}+|с (этого|следующего) \p{L}+|now|no longer|any ?more|instead|used to|previously|formerly|became|new|(chang|mov|renam|switch|replac|updat|increas|rais|lower)(e|es|ed)?|starting (from )?(this|next) \p{L}+)(?!\p{L})/iu;
 
 /** Предложения, где человек говорит о перемене в том, о чём запись. */
 export const changesIn = (message: string, entry: string): string[] =>
@@ -278,7 +346,9 @@ export const changesIn = (message: string, entry: string): string[] =>
 const common = (text: string, entry: string): number => {
   const all = wordsOf(norm(entry));
   return new Set(
-    wordsOf(norm(text)).filter((w) => w.length >= 4 && !FILLER.test(w) && all.some((s) => sameWord(w, s))),
+    wordsOf(norm(text), entry).filter(
+      (w) => telling(w) && !FILLER.test(w) && all.some((s) => sameWord(w, s)),
+    ),
   ).size;
 };
 
@@ -297,9 +367,9 @@ function sameKind(was: string, now: string): boolean {
 /** О том же ли месте записи говорит человек: рядом со значением стоят те же слова — «стенд», «склад на». */
 function samePlace(entry: string, was: string, source: string): boolean {
   const [left = "", right = ""] = entry.split(was);
-  const words = (s: string) => wordsOf(norm(s)).filter((w) => w.length >= 4);
+  const words = (s: string) => wordsOf(norm(s), entry).filter(telling);
   const near = words(left).length ? words(left).slice(-2) : words(right).slice(0, 2);
-  const all = wordsOf(norm(source));
+  const all = wordsOf(norm(source), entry);
   return near.some((w) => all.some((s) => sameWord(w, s)));
 }
 
@@ -312,7 +382,7 @@ export function swapped(entry: string, was: string, now: string, source: string)
   const next = now.trim();
   if (!old || !next || entry.split(old).length !== 2) return null;
   const rest = entry.replace(old, " ");
-  if (!wordsOf(norm(rest)).some((w) => w.length >= 4) || notSaid(next, source)) return null;
+  if (!wordsOf(norm(rest), entry).some(telling) || notSaid(next, source)) return null;
   if (!sameKind(old, next) || !samePlace(entry, old, source)) return null;
   // «порт» уже стоит в записи перед числом, а в новом значении он повторён
   const text = entry.replace(old, () => next).replace(/(?<!\p{L})(\p{L}{3,})\s+\1(?!\p{L})/giu, "$1");
@@ -322,7 +392,7 @@ export function swapped(entry: string, was: string, now: string, source: string)
 /** Похоже, что запись и новое — об одном и том же: стоит спросить, не заменяет ли одно другое. */
 export const related = (text: string, entry: string): boolean => {
   const all = wordsOf(norm(entry));
-  const common = [...new Set(wordsOf(norm(text)).filter((w) => w.length >= 4))].filter((w) =>
+  const common = [...new Set(wordsOf(norm(text), entry).filter(telling))].filter((w) =>
     all.some((s) => sameWord(w, s)),
   );
   return common.length >= 2 && Math.max(share(text, entry), share(entry, text)) >= 0.5;
@@ -335,8 +405,8 @@ export const related = (text: string, entry: string): boolean => {
 export function sameWork(message: string, about: string, text: string): number {
   const scripts = message.match(/[\p{L}\p{N}_-]+\.(?:pyz?|sh|m?js|ts|rb|pl|jar)(?![\p{L}\p{N}])/gu) ?? [];
   if (scripts.some((s) => text.includes(s))) return 1;
-  const all = wordsOf(norm(about));
-  const mine = [...new Set(wordsOf(norm(message)).filter((w) => w.length >= 4))];
+  const all = wordsOf(norm(about), message);
+  const mine = [...new Set(wordsOf(norm(message)).filter(telling))];
   const common = mine.filter((w) => all.some((s) => sameWord(w, s)));
   return common.length >= 2 && common.length / mine.length >= 0.6 ? common.length / mine.length : 0;
 }
@@ -345,7 +415,7 @@ export function sameWork(message: string, about: string, text: string): number {
 export const withoutPast = (text: string): string =>
   text
     .replace(
-      /\s*\((?:ранее|раньше|прежде|до этого|был[аои]?|вместо|переезд|переехал\S*)(?=[\s:])[^)]*\)/giu,
+      /\s*\((?:ранее|раньше|прежде|до этого|был[аои]?|вместо|переезд|переехал\S*|formerly|previously|was|were|earlier|before|used to be|instead of|moved)(?=[\s:])[^)]*\)/giu,
       "",
     )
     .trim();
@@ -355,21 +425,22 @@ const sameNumbers = (a: string, b: string) => {
   return x.size === y.size && [...x].every((n) => y.has(n));
 };
 
-const NEGATION = /(?<!\p{L})(?:не|ни|без|нельзя)\s+(\p{L}+)/gu;
+const NEGATION = /(?<!\p{L})(?:не|ни|без|нельзя|not|no|never|without|cannot|\p{L}+n[’']t)\s+(\p{L}+)/gu;
 const negated = (text: string) => [...norm(text).matchAll(NEGATION)].map((m) => m[1] as string);
 
 /** «Сын ест рыбу» и «Сын не ест рыбу»: слова те же, а смысл обратный (BUG-056). */
 function opposite(a: string, b: string): boolean {
   const flips = (x: string, y: string) => {
     const no = negated(y);
-    const words = wordsOf(norm(y));
+    const words = wordsOf(norm(y), x);
     return negated(x).some((w) => words.some((s) => sameForm(w, s)) && !no.some((s) => sameForm(w, s)));
   };
   return flips(a, b) || flips(b, a);
 }
 
 /** Как sameWord, но и для коротких слов: «ест» и «есть» — разные. */
-const sameForm = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && sameWord(a, b));
+const sameForm = (a: string, b: string) =>
+  a === b || ((!CYRILLIC.test(a) || Math.min(a.length, b.length) >= 4) && sameWord(a, b));
 
 /** Та же мысль другими словами. */
 export const alike = (a: string, b: string): boolean =>
@@ -381,7 +452,9 @@ export const alike = (a: string, b: string): boolean =>
 /** Всё, что есть в `text`, уже сказано в `entry`: одно новое слово — уже новость («директор», а не «руководитель»). */
 export function covered(text: string, entry: string): boolean {
   const have = new Set(numbersIn(norm(entry)));
-  const latin = [...norm(text).matchAll(LATIN)].map(([m]) => m.replace(/[.,:]+$/, ""));
+  const latin = [...norm(text).matchAll(LATIN)]
+    .map(([m]) => m.replace(/[.,:]+$/, ""))
+    .filter((w) => CYRILLIC.test(text) || !/^[a-z]+$/.test(w));
   return (
     numbersIn(norm(text)).every((n) => have.has(n)) &&
     latin.every((w) => norm(entry).includes(w)) &&
@@ -399,7 +472,8 @@ export const repeated = (text: string, entry: string): boolean => {
   return (
     covered(text, entry) &&
     wordsOf(norm(text)).every(
-      (w) => w.length < 4 || /^(человек|пользовател)/.test(w) || all.some((s) => sameWord(w, s)),
+      (w) =>
+        !telling(w) || /^(человек|пользовател|person|users?$)/.test(w) || all.some((s) => sameWord(w, s)),
     )
   );
 };

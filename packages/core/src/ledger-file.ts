@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { say } from "@harness/protocol";
 import type { MemoryChange, MemoryLedgerEntry, SessionStore } from "./store/store.js";
 
 /** Журнал памяти и навыков: таблица memory_ledger в state.db. */
@@ -74,12 +75,19 @@ export function undoChange(
 ): string {
   return ledger.transaction(() => {
     const e = ledger.getMemoryChange(id);
-    if (!e || !owns(e.path)) throw new Error(`В журнале нет правки ${id}`);
-    if (ledger.isMemoryChangeUndone(id)) throw new Error("Эта правка уже отменена");
+    if (!e || !owns(e.path))
+      throw new Error(say(`В журнале нет правки ${id}`, `There is no change ${id} in the log`));
+    if (ledger.isMemoryChangeUndone(id))
+      throw new Error(say("Эта правка уже отменена", "This change has already been undone"));
     const now = readRaw(e.path);
     const next = now === e.after ? e.before : inverse(e, now);
     if (now !== e.after && next === null)
-      throw new Error("Эту запись потом изменили — отменить её отдельно нельзя. Поправь вручную.");
+      throw new Error(
+        say(
+          "Эту запись потом изменили — отменить её отдельно нельзя. Поправь вручную.",
+          "This entry was changed later, so it cannot be undone on its own. Correct it by hand.",
+        ),
+      );
     writeLedgered(ledger, e.path, next, {
       action: "undo",
       source: "user",

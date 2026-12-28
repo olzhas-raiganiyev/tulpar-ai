@@ -16,6 +16,9 @@ import zipfile
 from datetime import date, datetime, time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # ключ -I убирает папку скрипта из путей
+from say import say  # noqa: E402
+
 MAX_UNPACKED = 400 * 1024 * 1024
 MAX_PARTS = 20_000
 MAX_TEXT = 4_000_000
@@ -45,7 +48,7 @@ class Text:
         self.size += len(line) + 1
         if self.size > MAX_TEXT:
             self.full = True
-            line = "[документ слишком длинный: дальше не показано]"
+            line = say("[документ слишком длинный: дальше не показано]", "[the document is too long: the rest is not shown]")
         self.lines.append(line)
 
 
@@ -91,7 +94,7 @@ def runs_text(node):
             elif c.tag == W + "footnoteReference":
                 parts.append((hidden, f"[^{c.get(W + 'id')}]"))
             elif c.tag == W + "drawing":
-                parts.append((hidden, " [картинка] "))
+                parts.append((hidden, say(" [картинка] ", " [picture] ")))
                 walk(c, hidden)
             else:
                 walk(c, hidden)
@@ -100,7 +103,7 @@ def runs_text(node):
     text, off = "", False
     for hidden, s in parts:
         if hidden != off:
-            text += " [скрытый текст: " if hidden else "] "
+            text += say(" [скрытый текст: ", " [hidden text: ") if hidden else "] "
             off = hidden
         text += s
     return squeeze(text + ("]" if off else ""))
@@ -163,16 +166,16 @@ def read_docx(path):
                 if not part.is_linked_to_previous:
                     yield from (runs_text(p) for p in part._element.iter(W + "p"))
 
-    extra("Верхний колонтитул", story("header"))
-    extra("Нижний колонтитул", story("footer"))
+    extra(say("Верхний колонтитул", "Header"), story("header"))
+    extra(say("Нижний колонтитул", "Footer"), story("footer"))
     for rel in doc.part.rels.values():
         if rel.reltype.endswith("/footnotes"):
             from lxml import etree
 
             safe = etree.XMLParser(resolve_entities=False, no_network=True)
             notes = etree.fromstring(rel.target_part.blob, safe).iter(W + "footnote")
-            extra("Сноски", [f"[^{n.get(W + 'id')}] {t}" for n in notes if (t := runs_text(n))])
-    extra("Комментарии", [f"{c.author or '?'}: {squeeze(c.text)}" for c in doc.comments])
+            extra(say("Сноски", "Footnotes"), [f"[^{n.get(W + 'id')}] {t}" for n in notes if (t := runs_text(n))])
+    extra(say("Комментарии", "Comments"), [f"{c.author or '?'}: {squeeze(c.text)}" for c in doc.comments])
     return out, "Word", None
 
 
@@ -183,7 +186,7 @@ def value(v):
     if v is None:
         return ""
     if isinstance(v, bool):
-        return "ИСТИНА" if v else "ЛОЖЬ"
+        return say("ИСТИНА", "TRUE") if v else say("ЛОЖЬ", "FALSE")
     if isinstance(v, datetime):
         return v.date().isoformat() if v.time() == time() else v.isoformat(" ", "minutes")
     if isinstance(v, (date, time)):
@@ -196,7 +199,7 @@ def value(v):
 def formula(f, cached):
     f = getattr(f, "text", f)  # формула массива
     shown = value(cached)
-    return f"{cell(f)} → {shown}" if shown else f"{cell(f)} → (значение не сохранено)"
+    return f"{cell(f)} → {shown}" if shown else say(f"{cell(f)} → (значение не сохранено)", f"{cell(f)} → (value not saved)")
 
 
 def read_xlsx(path):
@@ -223,17 +226,17 @@ def read_xlsx(path):
             if line:
                 rows.append((row[0].row if hasattr(row[0], "row") else n, line))
         width = max((len(r) for _, r in rows), default=0)
-        state = "" if ws.sheet_state == "visible" else ", скрытый"
-        out.add(f"## Лист «{ws.title}»{state}")
+        state = "" if ws.sheet_state == "visible" else say(", скрытый", ", hidden")
+        out.add(say(f"## Лист «{ws.title}»{state}", f"## Sheet “{ws.title}”{state}"))
         if rows:
             out.add("| № | " + " | ".join(get_column_letter(i + 1) for i in range(width)) + " |")
             out.add("|" + "---|" * (width + 1))
             for n, r in rows:
                 out.add(f"| {n} | " + " | ".join(r + [""] * (width - len(r))) + " |")
         else:
-            out.add("(пусто)")
+            out.add(say("(пусто)", "(empty)"))
         if cut:
-            out.add(f"[показаны первые {MAX_ROWS} строк и {MAX_COLUMNS} столбцов листа]")
+            out.add(say(f"[показаны первые {MAX_ROWS} строк и {MAX_COLUMNS} столбцов листа]", f"[the first {MAX_ROWS} rows and {MAX_COLUMNS} columns of the sheet are shown]"))
         out.add()
     return out, "Excel", len(book.worksheets)
 
@@ -342,12 +345,12 @@ def read_sheets(path, values=None):
 
     with open(path, "rb") as f:
         if f.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-            raise Refused("Файл защищён паролем.")
+            raise Refused(say("Файл защищён паролем.", "The file is password-protected."))
     check_zip(path)
     with zipfile.ZipFile(path) as z:
         names = z.infolist()
     if sum(p.file_size for p in names) > MAX_SHEETS_SIZE:
-        raise Refused("Таблица слишком большая для просмотра здесь.")
+        raise Refused(say("Таблица слишком большая для просмотра здесь.", "The spreadsheet is too large to view here."))
     charts = sum(p.filename.startswith("xl/charts/chart") for p in names)
     book = openpyxl.load_workbook(path)
     saved = None
@@ -426,24 +429,24 @@ def read_pptx(path):
         elif getattr(s, "has_chart", False) and s.has_chart:
             for plot in s.chart.plots:
                 names = [str(c) for c in plot.categories]
-                table(out, [["[график]", *names], *[[x.name, *[value(v) for v in x.values]] for x in plot.series]])
+                table(out, [[say("[график]", "[chart]"), *names], *[[x.name, *[value(v) for v in x.values]] for x in plot.series]])
         elif s.has_text_frame:
             for p in s.text_frame.paragraphs:
                 if t := squeeze(p.text):
                     out.add("  " * p.level + "- " + t)
         elif s.shape_type == MSO_SHAPE_TYPE.PICTURE:
-            out.add(f"[картинка: {squeeze(s.name)}]")
+            out.add(say(f"[картинка: {squeeze(s.name)}]", f"[picture: {squeeze(s.name)}]"))
 
     for n, slide in enumerate(deck.slides, 1):
         title = slide.shapes.title
         name = squeeze(title.text) if title is not None and title.has_text_frame else ""
-        hidden = " (скрытый)" if slide._element.get("show") == "0" else ""
-        out.add(f"## Слайд {n}{hidden}" + (f": {name}" if name else ""))
+        hidden = say(" (скрытый)", " (hidden)") if slide._element.get("show") == "0" else ""
+        out.add(say(f"## Слайд {n}{hidden}", f"## Slide {n}{hidden}") + (f": {name}" if name else ""))
         for s in slide.shapes:
             shape(s, title)
         if slide.has_notes_slide and (frame := slide.notes_slide.notes_text_frame) is not None:
             if notes := [t for p in frame.paragraphs if (t := squeeze(p.text))]:
-                out.add("[Заметки докладчика]")
+                out.add(say("[Заметки докладчика]", "[Speaker notes]"))
                 for t in notes:
                     out.add(t)
         out.add()
@@ -460,7 +463,7 @@ def open_pdf(path):
         return pdfium.PdfDocument(path)
     except pdfium.PdfiumError as e:
         if "password" in str(e).lower():
-            raise Refused("PDF защищён паролем. Попроси пользователя снять защиту.") from e
+            raise Refused(say("PDF защищён паролем. Попроси пользователя снять защиту.", "The PDF is password-protected. Ask the user to remove the protection.")) from e
         raise
 
 
@@ -476,11 +479,11 @@ def read_pdf(path):
         # U+FFFE — перенос слова в конце строки: склеиваем
         text = words.get_text_bounded().replace("\ufffe\r\n", "").replace("\ufffe", "")
         lines = [t for x in text.splitlines() if (t := squeeze(x))]
-        out.add(f"## Страница {n + 1} из {total}")
+        out.add(say(f"## Страница {n + 1} из {total}", f"## Page {n + 1} of {total}"))
         drawn = any(True for _ in page.get_objects(max_depth=3)) if not lines else has_picture(page)
         scan = drawn and sum(map(len, lines)) < FEW_CHARS
         if not lines:
-            lines = ["[на странице нет текста: вероятно, скан или рисунок]" if drawn else "[пустая страница]"]
+            lines = [say("[на странице нет текста: вероятно, скан или рисунок]", "[no text on this page: probably a scan or a drawing]") if drawn else say("[пустая страница]", "[empty page]")]
         if scan and not out.full:
             out.scans[len(out.lines)] = n + 1
         for t in lines:
@@ -529,11 +532,11 @@ def picture(path):
     try:
         im = Image.open(path)
     except UnidentifiedImageError as e:
-        raise Refused("Файл повреждён: это не картинка.") from e
+        raise Refused(say("Файл повреждён: это не картинка.", "The file is damaged: it is not a picture.")) from e
     with im:
         size = im.size
         if size[0] * size[1] > MAX_SOURCE_PIXELS:
-            raise Refused(f"Картинка слишком большая: {size[0]}×{size[1]}, предел {MAX_SOURCE_PIXELS // 10**6} Мп.")
+            raise Refused(say(f"Картинка слишком большая: {size[0]}×{size[1]}, предел {MAX_SOURCE_PIXELS // 10**6} Мп.", f"The picture is too large: {size[0]}×{size[1]}, the limit is {MAX_SOURCE_PIXELS // 10**6} MP."))
         frames = getattr(im, "n_frames", 1)
         im.draft("RGB", tuple(int(x * shrink(*size)) for x in size))  # большой JPEG сразу читается мельче
         im = ImageOps.exif_transpose(im)
@@ -548,7 +551,7 @@ def view(path, first, limit):
         return {"images": picture(path), "total": None}
     total = len(open_pdf(path))
     if first > total:
-        raise Refused(f"В документе страниц: {total}, offset={first} за концом.")
+        raise Refused(say(f"В документе страниц: {total}, offset={first} за концом.", f"The document has {total} pages, offset={first} is past the end."))
     return {"images": pages(path, range(first, min(total, first + limit - 1) + 1)), "total": total}
 
 
@@ -574,14 +577,14 @@ def check_zip(path):
     with open(path, "rb") as f:
         magic = f.read(8)
     if magic == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-        raise Refused("Файл защищён паролем или сохранён в старом формате Office. Попроси пользователя снять защиту или пересохранить его.")
+        raise Refused(say("Файл защищён паролем или сохранён в старом формате Office. Попроси пользователя снять защиту или пересохранить его.", "The file is password-protected or saved in an old Office format. Ask the user to remove the protection or save it again."))
     try:
         with zipfile.ZipFile(path) as z:
             parts = z.infolist()
     except zipfile.BadZipFile as e:
-        raise Refused("Файл повреждён: это не документ Office.") from e
+        raise Refused(say("Файл повреждён: это не документ Office.", "The file is damaged: it is not an Office document.")) from e
     if len(parts) > MAX_PARTS or sum(p.file_size for p in parts) > MAX_UNPACKED:
-        raise Refused(f"Документ слишком велик в распакованном виде (предел {MAX_UNPACKED // 2**20} МБ).")
+        raise Refused(say(f"Документ слишком велик в распакованном виде (предел {MAX_UNPACKED // 2**20} МБ).", f"The document is too large when unpacked (the limit is {MAX_UNPACKED // 2**20} MB)."))
 
 
 def main(path, images=None):
@@ -592,7 +595,7 @@ def main(path, images=None):
     if kind in ZIPPED:
         check_zip(path)
     elif kind != ".pdf":
-        raise Refused(f"Формат {kind or 'без расширения'} не поддерживается.")
+        raise Refused(say(f"Формат {kind or 'без расширения'} не поддерживается.", f"The format {kind or 'without an extension'} is not supported."))
     out, name, count = ZIPPED.get(kind, read_pdf)(path)
     while out.lines and not out.lines[-1]:
         out.lines.pop()
@@ -613,7 +616,7 @@ if __name__ == "__main__":
     except Refused as e:
         answer = {"error": str(e)}
     except ImportError:  # окружение старее скрипта
-        answer = {"error": "Чтение документов устарело. Попроси пользователя выполнить в терминале: harness docs install", "old": True}
+        answer = {"error": say("Чтение документов устарело. Попроси пользователя выполнить в терминале: harness docs install", "The document reader is out of date. Ask the user to run in a terminal: harness docs install"), "old": True}
     except Exception as e:  # чужой файл может быть испорчен как угодно
-        answer = {"error": f"Файл повреждён или не читается ({type(e).__name__}: {squeeze(e)[:200]})."}
+        answer = {"error": say(f"Файл повреждён или не читается ({type(e).__name__}: {squeeze(e)[:200]}).", f"The file is damaged or cannot be read ({type(e).__name__}: {squeeze(e)[:200]}).")}
     sys.stdout.buffer.write(json.dumps(answer, ensure_ascii=False).encode("utf-8", "replace") + b"\n")

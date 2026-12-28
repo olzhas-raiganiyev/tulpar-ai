@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
+import { say } from "@harness/protocol/lang";
 import { shellQuote } from "./documents.js";
 import { type CommandResult, runCommand } from "./exec.js";
 import type { Sandbox } from "./sandbox.js";
@@ -44,7 +45,8 @@ export async function withCopy<T>(
   try {
     // копию делает песочница: подменённая ссылка на чужой файл не откроется
     const copied = await run(`/bin/cp ${shellQuote(path)} ${shellQuote(source)}`, COPY_MS, o.read);
-    if (copied.code !== 0) throw new ToolError(`Не удалось открыть ${o.shown}.`);
+    if (copied.code !== 0)
+      throw new ToolError(say(`Не удалось открыть ${o.shown}.`, `Could not open ${o.shown}.`));
     return await work({ dir: temp.temp, source, run });
   } finally {
     rmSync(temp.temp, { recursive: true, force: true });

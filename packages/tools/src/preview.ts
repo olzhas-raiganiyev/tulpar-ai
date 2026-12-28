@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { constants, existsSync } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { both, inLang, say } from "@harness/protocol/lang";
 import { documentsProject, envPython, shellQuote } from "./documents.js";
 import { convertOffice, findSoffice, type SandboxedCopy, withCopy } from "./office.js";
 import type { Sandbox } from "./sandbox.js";
@@ -44,8 +45,14 @@ export class Previews {
 
   async get(path: string, as: PreviewAs): Promise<Preview> {
     const st = await stat(path).catch(() => null);
-    if (!st?.isFile()) return { problem: "Файла больше нет на месте." };
-    if (st.size > MAX_FILE) return { problem: "Файл больше 100 МБ: здесь его не показать." };
+    if (!st?.isFile()) return { problem: say("Файла больше нет на месте.", "The file is no longer there.") };
+    if (st.size > MAX_FILE)
+      return {
+        problem: say(
+          "Файл больше 100 МБ: здесь его не показать.",
+          "The file is larger than 100 MB: it cannot be shown here.",
+        ),
+      };
     const id = createHash("sha256")
       .update(JSON.stringify([VERSION, as, path, st.size, st.mtimeMs]))
       .digest("hex")
@@ -75,15 +82,27 @@ export class Previews {
     const env = this.o.documentsEnv;
     const modern = MODERN.test(extname(path).toLowerCase());
     if (!soffice && (as === "pdf" || !modern))
-      return { problem: "Чтобы показать этот файл здесь, нужен LibreOffice.", need: "libreoffice" };
-    if (as === "table" && !(env && existsSync(envPython(env)))) return OLD_DOCS;
+      return {
+        problem: say(
+          "Чтобы показать этот файл здесь, нужен LibreOffice.",
+          "LibreOffice is needed to show this file here.",
+        ),
+        need: "libreoffice",
+      };
+    if (as === "table" && !(env && existsSync(envPython(env))))
+      return { ...OLD_DOCS, problem: inLang(OLD_DOCS.problem) };
     try {
       this.stop.signal.throwIfAborted();
-      const o = { shown: "файл", sandbox: this.o.sandbox, signal: this.stop.signal, read: [path] };
+      const o = {
+        shown: say("файл", "file"),
+        sandbox: this.o.sandbox,
+        signal: this.stop.signal,
+        read: [path],
+      };
       return await withCopy(path, o, async (copy) => {
         if (as === "table") return await this.table(copy, modern, soffice, env as string, file);
         const pdf = await convertOffice(copy, soffice as string, "pdf");
-        if (!pdf) return { problem: UNREADABLE };
+        if (!pdf) return { problem: inLang(UNREADABLE) };
         // папку заполнял разбор чужого файла: ссылку вместо PDF не открываем
         const fh = await open(pdf, constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
@@ -94,7 +113,12 @@ export class Previews {
       });
     } catch (e) {
       if (e instanceof ToolError) return { problem: e.message };
-      return { problem: `Не удалось показать файл: ${(e as Error).message}` };
+      return {
+        problem: say(
+          `Не удалось показать файл: ${(e as Error).message}`,
+          `Could not show the file: ${(e as Error).message}`,
+        ),
+      };
     }
   }
 
@@ -118,11 +142,15 @@ export class Previews {
         TABLE_MS,
         [env, documentsProject()],
       );
-      return await readAnswer<{ stale?: boolean; old?: boolean }>(answer, r.output, "прочитать таблицу");
+      return await readAnswer<{ stale?: boolean; old?: boolean }>(
+        answer,
+        r.output,
+        say("прочитать таблицу", "read the spreadsheet"),
+      );
     };
     let book: string | null = copy.source;
     if (!modern) book = await convertOffice(copy, soffice as string, "xlsx");
-    if (!book) return { problem: UNREADABLE };
+    if (!book) return { problem: inLang(UNREADABLE) };
     let got = await read(book);
     // openpyxl сохраняет формулы без значений, а человеку нужны числа: их посчитает LibreOffice
     if (got.stale && modern && soffice) {
@@ -130,7 +158,7 @@ export class Previews {
       const again = counted && (await read(book, counted));
       if (again && again.error === undefined) got = again;
     }
-    if (got.old) return OLD_DOCS;
+    if (got.old) return { ...OLD_DOCS, problem: inLang(OLD_DOCS.problem) };
     if (got.error !== undefined) return { problem: got.error };
     return await this.keep(file, JSON.stringify(got));
   }
@@ -158,8 +186,14 @@ export class Previews {
   }
 }
 
-const UNREADABLE = "LibreOffice не смог открыть файл: он повреждён или защищён паролем.";
+const UNREADABLE = both(
+  "LibreOffice не смог открыть файл: он повреждён или защищён паролем.",
+  "LibreOffice could not open the file: it is damaged or protected with a password.",
+);
 const OLD_DOCS = {
-  problem: "Чтобы показать таблицу здесь, нужны библиотеки для документов.",
+  problem: both(
+    "Чтобы показать таблицу здесь, нужны библиотеки для документов.",
+    "The document libraries are needed to show a spreadsheet here.",
+  ),
   need: "docs",
 } as const;
