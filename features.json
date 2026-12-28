@@ -401,7 +401,7 @@
       "id": "P7-06",
       "phase": 7,
       "name": "README на английском и на русском",
-      "passes": false
+      "passes": true
     },
     {
       "id": "P7-07",
