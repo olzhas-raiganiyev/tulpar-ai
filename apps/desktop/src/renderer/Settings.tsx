@@ -1,9 +1,10 @@
-import type { AppSettings, Person } from "@harness/protocol";
+import { type AppSettings, lang, type Person } from "@harness/protocol";
 import { useEffect, useRef, useState } from "react";
 import type { HarnessStore, Snapshot } from "./connection.js";
 import { EFFORTS, modelName } from "./format.js";
 import { Spinner } from "./icons.js";
 import { type LogStart, LogView } from "./LogView.js";
+import { chooseLang, LANGS } from "./lang.js";
 import { chooseModel, modelHint } from "./ModelMenu.js";
 import { personExample, personForms } from "./person.js";
 import { savedEffort, saveEffort } from "./prefs.js";
@@ -69,6 +70,18 @@ function General({ snap, store }: { snap: Snapshot; store: HarnessStore }) {
   const learn = settings?.learn;
   return (
     <div className="settings-body">
+      <fieldset className="setting">
+        <legend>{tr.settings.lang}</legend>
+        <div className="choices">
+          {LANGS.map((l) => (
+            <label key={l.key} lang={l.key}>
+              <input type="radio" name="lang" checked={lang() === l.key} onChange={() => chooseLang(l.key)} />
+              {l.label}
+            </label>
+          ))}
+        </div>
+        <p className="muted setting-about">{tr.settings.langAbout}</p>
+      </fieldset>
       {settings ? (
         <PersonFields
           start={settings.person ?? {}}

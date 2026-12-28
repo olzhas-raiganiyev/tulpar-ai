@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { APP_NAME } from "@harness/protocol";
+import { APP_NAME, setLang } from "@harness/protocol";
 import {
   app,
   BrowserWindow,
@@ -23,6 +23,12 @@ import { Notices } from "./notices.js";
 import { keepSettings } from "./settings.js";
 import { type OpenRequest, TerminalHost } from "./terminal.js";
 import { tr } from "./texts/index.js";
+
+// язык выбирают в окне (P7-04): оно сообщает его до первого обращения к демону
+setLang("en");
+ipcMain.on("harness:lang", (_e, to: unknown) => {
+  if (to === "en" || to === "ru") setLang(to);
+});
 
 keepSettings(app.getPath("appData"), app.getPath("userData"));
 registerDocScheme();

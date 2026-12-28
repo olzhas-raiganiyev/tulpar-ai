@@ -5,6 +5,7 @@ import {
   type ClientParams,
   connectWebSocket,
   type DurableEvent,
+  type Lang,
   type LearnState,
   type ModelState,
   type ReasoningEffort,
@@ -49,6 +50,8 @@ export interface ConnInfo {
 export interface Bridge {
   connection(): Promise<ConnInfo>;
   pickFolder(): Promise<string | null>;
+  /** Язык системных окон и уведомлений (P7-04). */
+  setLang?(lang: Lang): void;
   /** Терминал (P2-10): shell в main-процессе Electron, не через демон. */
   terminal?: TermBridge;
   /** Вложения и превью (P4-07). */

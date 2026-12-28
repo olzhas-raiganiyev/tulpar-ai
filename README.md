@@ -26,7 +26,7 @@
 
 **Тулпар** — крылатый конь из тюркских преданий.
 
-> **In English.** Tulpar AI is a local AI agent for macOS on Apple silicon. It writes code, reads and creates documents, browses websites and keeps memory, using a model served by LM Studio on your own machine. The app and the docs are in Russian.
+> **In English.** Tulpar AI is a local AI agent for macOS on Apple silicon. It writes code, reads and creates documents, browses websites and keeps memory, using a model served by LM Studio on your own machine. The app opens in English and can be switched to Russian; the docs and some of the agent’s messages are still in Russian.
 
 ## Возможности
 

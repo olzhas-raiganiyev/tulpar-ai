@@ -530,7 +530,7 @@ export const en: Texts = {
   model: {
     connecting: "connecting…",
     online: "agent online",
-    reconnecting: "connection lost, reconnecting…",
+    reconnecting: "reconnecting…",
     error: "connection error",
     loaded: "loaded",
     window: (k) => ` · ${k}K window`,
@@ -612,6 +612,8 @@ export const en: Texts = {
     model: "Model",
     look: "Appearance",
     log: "Log",
+    lang: "App language",
+    langAbout: "This changes the app itself, not the language of the agent’s replies.",
     learn: "Remember from chats",
     learnAbout:
       "When the model is free, the agent rereads finished chats and saves what will be useful later to memory. You can see the entries on the “Memory” page and undo any of them. Chats that were skipped will be read when you turn this on again.",

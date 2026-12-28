@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("harness", {
   connection: () => ipcRenderer.invoke("harness:connection"),
   pickFolder: () => ipcRenderer.invoke("harness:pickFolder"),
+  setLang: (lang) => ipcRenderer.send("harness:lang", lang),
   // вложения и превью (P4-07)
   files: {
     pathFor: (file) => {

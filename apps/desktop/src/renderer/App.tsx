@@ -20,6 +20,7 @@ import { fileIconName, OpenFile, openPreview } from "./Files.js";
 import { folderOf, shortFolder, threadTitle } from "./format.js";
 import { Icon } from "./icons.js";
 import type { LogStart } from "./LogView.js";
+import { useLang } from "./lang.js";
 import { OpenLog } from "./log.js";
 import { MemoryPage } from "./MemoryPanel.js";
 import { ReviewPanel } from "./ReviewPanel.js";
@@ -62,6 +63,7 @@ function useStoredFlag(key: string): [boolean, (next?: boolean) => void] {
 
 export function App({ store }: { store: HarnessStore }) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  useLang();
   const [page, setPage] = useState<Page>("new");
   const [search, setSearch] = useState(false);
   const [settings, setSettings] = useState<{ tab: SettingsTab; log: LogStart }>({ tab: "general", log: {} });
@@ -313,43 +315,47 @@ export function App({ store }: { store: HarnessStore }) {
               <button
                 type="button"
                 className="tab-btn"
+                aria-label={tr.app.changes}
                 aria-pressed={Boolean(reviewTurn)}
                 disabled={!changed && !reviewTurn}
                 title={changed ? tr.app.lastChanges : tr.app.noChanges}
                 onClick={() => showReview(reviewTurn ? null : (changed ?? null))}
               >
-                <Icon name="diff" /> {tr.app.changes}
+                <Icon name="diff" /> <span className="tab-text">{tr.app.changes}</span>
               </button>
               {canBrowse ? (
                 <button
                   type="button"
                   className={`tab-btn${site ? " has-page" : ""}`}
+                  aria-label={tr.app.browser}
                   aria-pressed={side === "browser"}
                   title={site ? tr.app.pageOpen(site.title || site.url) : tr.app.agentPage}
                   onClick={side === "browser" ? hideSide : showBrowser}
                 >
-                  <Icon name="globe" /> {tr.app.browser}
+                  <Icon name="globe" /> <span className="tab-text">{tr.app.browser}</span>
                 </button>
               ) : null}
               {lastDoc ? (
                 <button
                   type="button"
                   className="tab-btn"
+                  aria-label={tr.app.documents}
                   aria-pressed={side === "doc"}
                   title={mine.map((d) => d.name).join("\n")}
                   onClick={() => (side === "doc" ? hideSide() : showDoc(lastDoc.id))}
                 >
-                  <Icon name="doc" /> {tr.app.documents}
+                  <Icon name="doc" /> <span className="tab-text">{tr.app.documents}</span>
                 </button>
               ) : null}
               <button
                 type="button"
                 className="tab-btn"
+                aria-label={tr.app.terminal}
                 aria-pressed={terminal}
                 title={tr.app.terminalHint}
                 onClick={() => toggleTerminal()}
               >
-                <Icon name="term" /> {tr.app.terminal}
+                <Icon name="term" /> <span className="tab-text">{tr.app.terminal}</span>
               </button>
               <button
                 type="button"
@@ -522,7 +528,8 @@ function WorktreeMenu({ view, store }: { view: ThreadView; store: HarnessStore }
         },
       ]}
     >
-      <Icon name="branch" size={14} /> {tr.worktree.chip} <Icon name="down" size={12} />
+      <Icon name="branch" size={14} /> <span className="tab-text">{tr.worktree.chip}</span>{" "}
+      <Icon name="down" size={12} />
     </Menu>
   );
 }

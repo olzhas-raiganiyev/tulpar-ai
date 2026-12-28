@@ -304,6 +304,7 @@ kbd {
   flex-direction: column;
 }
 .header {
+  container: header / inline-size;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -311,6 +312,12 @@ kbd {
   height: 52px;
   padding: 0 16px 0 24px;
   -webkit-app-region: drag;
+}
+/* в узком окне от кнопок остаются значки: иначе последние уходят за край */
+@container header (max-width: 600px) {
+  .header .tab-text {
+    display: none;
+  }
 }
 .no-sidebar .header {
   padding-left: 88px; /* место под кнопки окна */
@@ -1953,6 +1960,9 @@ input::placeholder {
 }
 .skill summary:hover .skill-name {
   color: var(--ask-ink);
+}
+.skill .path {
+  overflow-wrap: anywhere;
 }
 .skill-name {
   flex: none;
