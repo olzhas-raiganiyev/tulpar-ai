@@ -2,6 +2,7 @@ import { both, say } from "@harness/protocol/lang";
 import { z } from "zod";
 import { defineTool } from "../define.js";
 import { runCommand } from "../exec.js";
+import { mediaNote } from "../media-note.js";
 import { networkNote } from "../network.js";
 
 const MAX_TIMEOUT_MS = 600_000;
@@ -55,7 +56,7 @@ export const bash = defineTool({
     // без песочницы сеть не закрыта: ошибка — настоящая
     const note = env.sandbox.kind === "none" ? "" : networkNote(args.command, r, env.web === true);
     return {
-      content: `${head}\n${r.output}${tail}`.trimEnd() + note,
+      content: `${head}\n${r.output}${tail}`.trimEnd() + note + mediaNote(args.command),
       metadata: {
         exitCode: r.code,
         durationMs: r.durationMs,

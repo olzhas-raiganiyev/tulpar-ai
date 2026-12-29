@@ -94,3 +94,8 @@ describe("ход с повторами", () => {
     expect(s.model.requests.at(-1)?.toolChoice).toBe("auto");
   });
 });
+
+it("заметки ведут дальше, а не только запрещают повтор (BUG-076)", () => {
+  expect(REPEATS_NOTE).toContain("внеси правку");
+  expect(REPEATS_STOP_NOTE).toContain("чего не сделано");
+});

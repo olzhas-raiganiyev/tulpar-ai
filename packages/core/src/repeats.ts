@@ -9,13 +9,14 @@ export const REPEATS_NOTE_AT = 3;
 /** Столько — и следующий шаг идёт без инструментов: остаётся ответить человеку. */
 export const REPEATS_STOP_AT = 5;
 
+/** Прямо называет следующий шаг: на «попробуй другой путь» модель чаще повторяла то же самое (BUG-076). */
 export const REPEATS_NOTE = both(
-  "[Служебно: этот вызов уже повторён несколько раз, и результат тот же. Повторять его незачем. Если задача решена или проблема не подтвердилась — так и ответь пользователю. Если нет — попробуй другой путь. Об этой записке не пиши.]",
-  "[System note: this call has been repeated several times and the result is the same. There is no point in repeating it. If the task is done or the problem was not confirmed, tell the user so. If not, try another way. Do not write about this note.]",
+  "[Служебно: этот вызов ты уже сделал несколько раз, его результат выше и другим не станет. Больше его не вызывай. Сделай следующий шаг задачи: если причина понятна — внеси правку; если всё сделано — ответь пользователю; если чего-то не хватает — проверь другое. Об этой записке не пиши.]",
+  "[System note: you have already made this call several times and its result is above; it will not change. Do not call it again. Take the next step of the task now: if you know what is wrong, make the change; if the task is done, answer the user; if something is still unclear, check something else. Do not write about this note.]",
 );
 export const REPEATS_STOP_NOTE = both(
-  "[Служебно: один и тот же вызов повторялся с одним и тем же результатом, поэтому инструменты в этом ходе больше недоступны. Ответь пользователю по тому, что уже видно: что проверено, какой результат, что осталось неясным. Если то, о чём он просит, уже работает, прямо скажи об этом. Об этой записке не пиши.]",
-  "[System note: the same call was repeated with the same result, so tools are no longer available in this turn. Answer the user from what is already visible: what was checked, what the result is, what is still unclear. If what they ask about already works, say so plainly. Do not write about this note.]",
+  "[Служебно: один и тот же вызов повторялся с одним и тем же результатом, поэтому инструменты в этом ходе больше недоступны. Ответь пользователю по тому, что уже видно: что проверено, какой результат, что осталось неясным. Если то, о чём он просит, уже работает, прямо скажи об этом. Если работа не доделана, прямо скажи, чего не сделано. Об этой записке не пиши.]",
+  "[System note: the same call was repeated with the same result, so tools are no longer available in this turn. Answer the user from what is already visible: what was checked, what the result is, what is still unclear. If what they ask about already works, say so plainly. If the work is not finished, say plainly what is not done. Do not write about this note.]",
 );
 
 /** Время работы и часы в выводе каждый раз другие, а результат тот же: «duration_ms 55.88», «(0.30ms)». */
