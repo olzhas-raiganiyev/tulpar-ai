@@ -19,7 +19,7 @@ export interface AgentTemp {
 }
 
 const PREFIX = "harness-bash-";
-const OWN = /^harness-bash-[0-9a-f]{16}$/;
+const OWN = /^harness-bash-(?:t[0-9a-f]{8}-)?[0-9a-f]{16}$/;
 const KEEP_MS = 3 * 86_400_000;
 
 /**
@@ -42,10 +42,16 @@ function baseDirs(): { temp: string; cache: string } {
   return bases;
 }
 
+/** Метка прогона тестов: по ней он находит и удаляет свои папки (scripts/test-temp.mjs, BUG-074). */
+const tag = () => {
+  const t = process.env.HARNESS_TEMP_TAG;
+  return t && /^t[0-9a-f]{8}$/.test(t) ? `${t}-` : "";
+};
+
 /** Папки для ключа (id треда); создаёт их и отмечает время использования. */
 export function agentTemp(key: string): AgentTemp {
   const b = baseDirs();
-  const name = PREFIX + createHash("sha256").update(key).digest("hex").slice(0, 16);
+  const name = PREFIX + tag() + createHash("sha256").update(key).digest("hex").slice(0, 16);
   const out = { temp: join(b.temp, name), cache: join(b.cache, name), name };
   ensureDir(out.temp);
   ensureDir(out.cache);

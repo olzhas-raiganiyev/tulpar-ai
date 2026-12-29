@@ -149,3 +149,15 @@ describe("журнал", () => {
     expect(fill(500, 200)).toBe(100);
   });
 });
+
+it("отменённую правку можно вернуть; архив навыков возвращает сама отмена (BUG-073)", () => {
+  expect(logRow(entry({})).canRedo).toBe(false);
+  for (const action of ["add", "replace", "remove"] as const)
+    expect(logRow(entry({ action, undone: true })).canRedo).toBe(true);
+  expect(logRow(entry({ action: "archive", undone: true })).canRedo).toBe(false);
+  expect(logRow(entry({ action: "redo", source: "user", target: 2 }))).toMatchObject({
+    what: "возвращена правка 2",
+    canUndo: false,
+    canRedo: false,
+  });
+});

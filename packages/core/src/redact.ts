@@ -11,6 +11,7 @@ export const MASK = "•••";
 const NAME =
   "(?:api[\\s_-]?key|access[\\s_-]?key|private[\\s_-]?key|token|secret|password|passwd|passphrase|passcode|pwd)(?![\\p{L}\\d])\\\\*[\"'`]?\\s*(?:=>|[:=])\\s*";
 const QUOTED = "(?<q>[\"'`])(?:\\\\.|(?!\\k<q>)[^\\\\\\n])+";
+// не надпись: знаки, на которых значение кончается
 const VALUE = "[^\\s\"'`«»,;(){}\\[\\]\\\\]";
 
 const RULES: Array<[RegExp, string]> = [

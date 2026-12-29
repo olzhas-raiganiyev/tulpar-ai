@@ -584,7 +584,7 @@ export class Learner {
         }
         const extra = notSaid(f.text, `${p.words}\n${f.old?.text ?? ""}`, context);
         if (extra) {
-          foreign.push(`- «${f.text}»: ${inLang(NOT_SAID)}: ${extra}`);
+          foreign.push(`- ${say(`«${f.text}»`, `“${f.text}”`)}: ${inLang(NOT_SAID)}: ${extra}`);
           report.refused.push({ text: f.text, why: `${inLang(NOT_SAID)}: ${extra}` });
         } else add(f);
       }

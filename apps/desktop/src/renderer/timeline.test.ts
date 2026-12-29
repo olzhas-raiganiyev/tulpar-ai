@@ -250,3 +250,62 @@ describe("интернет (P5-03)", () => {
     expect(f.types()).toEqual(["note"]);
   });
 });
+
+describe("ответ не пропадает (BUG-072)", () => {
+  const LONG = `## Сколько нужно памяти\n\n${"Модель с окном 64 тысячи токенов занимает около 24 ГБ. ".repeat(8)}`;
+  const memory = (id: string) =>
+    tool(id, "memory", { action: "add", text: "x" }, { metadata: { memoryChange: 1 } });
+
+  it("«Запомнил» стоит под ответом: и пока ход идёт, и после", () => {
+    const f = feed();
+    f.ev(0, { type: "turn/started", turnId: "u1" });
+    f.item(0, 0, { id: "m", type: "userMessage", text: "Считай" });
+    f.item(1, 2, { id: "a1", type: "agentMessage", text: "Нужно 24 ГБ." });
+    f.item(3, 4, memory("m1"));
+    expect(f.types()).toEqual(["user", "text", "memory"]);
+    f.item(5, 6, { id: "a2", type: "agentMessage", text: "Готов, жду следующий вопрос." });
+    expect(f.types()).toEqual(["user", "text", "text", "memory"]);
+    f.ev(7, { type: "turn/completed", turnId: "u1", status: "completed" });
+    expect(f.types()).toEqual(["user", "text", "text", "memory"]);
+  });
+
+  it("длинный ответ остаётся на виду, даже если агент потом работал; короткая реплика — внутри работы", () => {
+    const f = feed();
+    f.item(1, 2, { id: "a0", type: "agentMessage", text: "Сейчас посмотрю" });
+    f.item(2, 3, tool("t1", "bash", { command: "ls" }));
+    f.item(3, 4, { id: "a1", type: "agentMessage", text: LONG });
+    f.item(4, 5, tool("t2", "bash", { command: "ls" }));
+    f.item(5, 6, { id: "a2", type: "agentMessage", text: "Готово" });
+    f.ev(7, { type: "turn/completed", turnId: "u1", status: "completed" });
+    expect(f.types()).toEqual(["work", "text", "work", "text"]);
+  });
+
+  it("черновик консилиума и «готово» без дела заменяет следующий ответ", () => {
+    for (const again of [
+      tool("c1", "council"),
+      { id: "n1", type: "nudge", kind: "undone", text: "проверь" },
+    ]) {
+      const f = feed();
+      f.item(1, 2, { id: "a1", type: "agentMessage", text: LONG });
+      f.item(2, 3, again);
+      f.item(3, 4, tool("t2", "bash", { command: "ls" }));
+      f.item(5, 6, { id: "a2", type: "agentMessage", text: LONG });
+      f.ev(7, { type: "turn/completed", turnId: "u1", status: "completed" });
+      expect(f.types()).toEqual(["work", "text"]);
+    }
+  });
+
+  it("карточка — после строки о времени и до «шаги закончились»", () => {
+    const f = feed();
+    f.item(1, 2, { id: "a1", type: "agentMessage", text: "Ответ" });
+    f.item(3, 4, memory("m1"));
+    f.ev(7, {
+      type: "turn/completed",
+      turnId: "u1",
+      status: "completed",
+      usage: { read: 1, written: 1, sent: 1 },
+      limit: 60,
+    });
+    expect(f.types()).toEqual(["text", "spent", "memory", "limit"]);
+  });
+});

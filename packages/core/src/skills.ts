@@ -6,7 +6,7 @@ import type { ToolSchema } from "@harness/model";
 import { both, inLang, lang, say } from "@harness/protocol";
 import { fields as object, readConfig, updateConfig } from "./config-file.js";
 import { compactionView } from "./history.js";
-import { type MemoryLedger, readRaw, undoChange, writeLedgered } from "./ledger-file.js";
+import { type MemoryLedger, readRaw, redoChange, undoChange, writeLedgered } from "./ledger-file.js";
 import type { MemoryOrigin, MemoryRef } from "./memory.js";
 import { scanMemoryText } from "./memory-scan.js";
 import type { HistoryEntry, MemoryLedgerEntry } from "./store/store.js";
@@ -686,6 +686,19 @@ export class SkillStore {
   undo(id: number): void {
     if (!this.ledger) throw new Error(say("Журнал выключен: отменить нельзя", "The log is off: cannot undo"));
     const path = undoChange(
+      this.ledger,
+      id,
+      (p) => p.startsWith(this.dir + sep),
+      () => null,
+    );
+    dropEmpty(path);
+  }
+
+  /** Вернуть отменённую правку навыка, если его с тех пор не трогали (BUG-073). */
+  redo(id: number): void {
+    if (!this.ledger)
+      throw new Error(say("Журнал выключен: вернуть нельзя", "The log is off: cannot restore"));
+    const path = redoChange(
       this.ledger,
       id,
       (p) => p.startsWith(this.dir + sep),

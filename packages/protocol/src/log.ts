@@ -41,6 +41,7 @@ export const LogActionName = z.enum([
   "effort",
   "memory",
   "memoryUndo",
+  "memoryRedo",
   "memoryRevert",
   "revertFiles",
   "worktree",

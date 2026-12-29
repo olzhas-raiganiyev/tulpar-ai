@@ -9,7 +9,7 @@ import { confirmAction, showError } from "./ui.js";
 
 type State = Awaited<ReturnType<HarnessStore["memoryState"]>>;
 
-/** «Запомнил: …» в ленте с кнопкой «Отменить» (P3-07). */
+/** «Запомнил: …» в ленте: «Отменить» (P3-07) и «Вернуть», сколько угодно раз (BUG-073). */
 export function MemoryCard({
   item,
   store,
@@ -21,6 +21,7 @@ export function MemoryCard({
   const change = card?.change;
   const rev = useSyncExternalStore(store.subscribe, () => store.getSnapshot().memoryRev);
   const [undone, setUndone] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev — отменить могли и во вкладке
   useEffect(() => {
     if (change === undefined) return;
@@ -34,12 +35,15 @@ export function MemoryCard({
     };
   }, [store, change, rev]);
   if (!card) return null;
-  const undo = async () => {
+  const toggle = async () => {
+    setBusy(true);
     try {
-      await store.undoMemory(card.change);
-      setUndone(true);
+      await (undone ? store.redoMemory(card.change) : store.undoMemory(card.change));
+      setUndone(!undone);
     } catch (e) {
       showError(e);
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -48,13 +52,15 @@ export function MemoryCard({
       <span className="memory-card-text">
         <strong>{card.title}:</strong> <span className="memory-card-entry">{card.text}</span>
       </span>
-      {undone ? (
-        <span className="muted">{tr.memory.undone}</span>
-      ) : (
-        <button type="button" className="text-btn" disabled={undone === null} onClick={() => void undo()}>
-          <Icon name="undo" size={14} /> {tr.common.undo}
-        </button>
-      )}
+      {undone ? <span className="muted">{tr.memory.undone}</span> : null}
+      <button
+        type="button"
+        className="text-btn"
+        disabled={undone === null || busy}
+        onClick={() => void toggle()}
+      >
+        <Icon name={undone ? "redo" : "undo"} size={14} /> {undone ? tr.common.restore : tr.common.undo}
+      </button>
     </div>
   );
 }
@@ -205,6 +211,15 @@ export function MemoryPage({ store, onOpen }: { store: HarnessStore; onOpen: (th
                         onClick={() => void act(() => store.undoMemory(r.id))}
                       >
                         <Icon name="undo" size={14} /> {undoText(e.action)}
+                      </button>
+                    ) : null}
+                    {r.canRedo ? (
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => void act(() => store.redoMemory(r.id))}
+                      >
+                        <Icon name="redo" size={14} /> {tr.common.restore}
                       </button>
                     ) : null}
                   </div>

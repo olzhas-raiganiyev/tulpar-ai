@@ -81,7 +81,7 @@ export interface MemoryChange {
    * edit — ручная правка в UI; external — файл правили не через харнесс; revert — откат; undo — отмена одной
    * правки; archive — навык давно не нужен (P6-06).
    */
-  action: "add" | "replace" | "remove" | "edit" | "external" | "revert" | "undo" | "archive";
+  action: "add" | "replace" | "remove" | "edit" | "external" | "revert" | "undo" | "redo" | "archive";
   source: "agent" | "user" | "external";
   /** Файл целиком до и после; null — файла нет. */
   before: string | null;
@@ -894,11 +894,22 @@ export class SessionStore {
 
   /** Правку отменили, и отмена в силе: более поздний откат к состоянию до отмены её снимает. */
   isMemoryChangeUndone(id: number): boolean {
-    return Boolean(
-      this.stmt(`SELECT 1 FROM memory_ledger u WHERE u.action = 'undo' AND u.revert_to = ? AND NOT EXISTS (
+    return this.undoOf(id) !== undefined;
+  }
+
+  /** Отмена, которая сейчас в силе. Снимают её «Вернуть» и откат к состоянию до неё; откат к состоянию
+   *  между отменой и возвратом снимает сам возврат. */
+  undoOf(id: number): number | undefined {
+    const r = this.stmt(`SELECT u.id FROM memory_ledger u WHERE u.action = 'undo' AND u.revert_to = ?1
+      AND NOT EXISTS (
         SELECT 1 FROM memory_ledger r WHERE r.action = 'revert' AND r.path = u.path AND r.id > u.id
-          AND r.revert_to < u.id) LIMIT 1`).get(id),
-    );
+          AND r.revert_to < u.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM memory_ledger b WHERE b.action = 'redo' AND b.revert_to = ?1 AND b.id > u.id AND NOT EXISTS (
+          SELECT 1 FROM memory_ledger r WHERE r.action = 'revert' AND r.path = b.path AND r.id > b.id
+            AND r.revert_to >= u.id AND r.revert_to < b.id))
+      ORDER BY u.id DESC LIMIT 1`).get(id) as { id: number } | undefined;
+    return r?.id;
   }
 
   /** Журнал файлов папки, новые сверху. */

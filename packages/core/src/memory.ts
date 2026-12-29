@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ToolSchema } from "@harness/model";
 import { both, inLang, say } from "@harness/protocol";
 import { compactionView } from "./history.js";
-import { type MemoryLedger, readRaw, undoChange, writeLedgered } from "./ledger-file.js";
+import { type MemoryLedger, readRaw, redoChange, undoChange, writeLedgered } from "./ledger-file.js";
 import { scanMemoryText } from "./memory-scan.js";
 import type { HistoryEntry, MemoryChange, MemoryLedgerEntry } from "./store/store.js";
 
@@ -313,25 +313,18 @@ export class MemoryStore {
   undo(id: number): void {
     if (!this.ledger)
       throw new Error(say("Журнал памяти выключен: отменить нельзя", "The memory log is off: cannot undo"));
-    const paths = ORDER.map((t) => this.pathOf(t));
-    undoChange(
-      this.ledger,
-      id,
-      (p) => paths.includes(p),
-      ({ action, entryBefore, entryAfter }, now) => {
-        const lines = (now ?? "").split("\n");
-        const at = lines.findIndex((l) => isEntry(l) && entryText(l) === entryAfter);
-        if (action === "remove" && entryBefore !== undefined) {
-          // запись успели добавить снова — вторая не нужна
-          if (lines.some((l) => isEntry(l) && entryText(l) === entryBefore)) return null;
-          while (lines.length && lines.at(-1)?.trim() === "") lines.pop();
-          return `${[...lines, `- ${entryBefore}`].join("\n")}\n`;
-        }
-        if (at < 0 || (action !== "add" && action !== "replace")) return null;
-        lines.splice(at, 1, ...(entryBefore === undefined ? [] : [`- ${entryBefore}`]));
-        return lines.join("\n");
-      },
-    );
+    undoChange(this.ledger, id, (p) => this.owns(p), withoutChange);
+  }
+
+  /** Вернуть отменённую правку; более поздние остаются (BUG-073). */
+  redo(id: number): void {
+    if (!this.ledger)
+      throw new Error(say("Журнал памяти выключен: вернуть нельзя", "The memory log is off: cannot restore"));
+    redoChange(this.ledger, id, (p) => this.owns(p), withoutChange);
+  }
+
+  private owns(path: string): boolean {
+    return ORDER.some((t) => this.pathOf(t) === path);
   }
 
   /**
@@ -523,3 +516,23 @@ const WHEN_TO_SAVE = both(
 /** Дописывается к системному промпту; один и тот же весь тред — префикс стабилен. */
 export const memoryHint = (opts: Pick<MemoryOptions, "readFirst">): string =>
   (opts.readFirst === false ? "" : inLang(READ_FIRST)) + inLang(WHEN_TO_SAVE);
+
+/** Текст без одной правки, если файл с тех пор менялся; null — её уже не выделить. */
+function withoutChange(
+  { action, entryBefore, entryAfter }: MemoryLedgerEntry,
+  now: string | null,
+): string | null {
+  if (action !== "add" && action !== "replace" && action !== "remove" && action !== "undo") return null;
+  const lines = (now ?? "").split("\n");
+  // удаление и отмена добавления: запись нужно вернуть
+  if (entryAfter === undefined && entryBefore !== undefined) {
+    // её успели добавить снова — вторая не нужна
+    if (lines.some((l) => isEntry(l) && entryText(l) === entryBefore)) return null;
+    while (lines.length && lines.at(-1)?.trim() === "") lines.pop();
+    return `${[...lines, `- ${entryBefore}`].join("\n")}\n`;
+  }
+  const at = lines.findIndex((l) => isEntry(l) && entryText(l) === entryAfter);
+  if (at < 0) return null;
+  lines.splice(at, 1, ...(entryBefore === undefined ? [] : [`- ${entryBefore}`]));
+  return lines.join("\n");
+}

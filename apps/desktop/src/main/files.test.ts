@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { canPreview, PasteStore } from "./files.js";
+import { canPreview, PasteStore, startFolder } from "./files.js";
 
 let dir: string;
 beforeEach(() => {
@@ -44,4 +44,16 @@ it("запись с микрофона (U-02): только WAV, имя со в�
     expect(() => p.saveVoice(bad)).toThrow("повреждена");
   p.dispose();
   expect(existsSync(a)).toBe(false);
+});
+
+it("окно выбора открывается с существующей папки и никогда — с временной (BUG-074)", () => {
+  const temp = join(dir, "T");
+  const chat = join(dir, "Проект");
+  mkdirSync(join(temp, "harness-bash-1"), { recursive: true });
+  mkdirSync(chat);
+  writeFileSync(join(dir, "a.txt"), "x");
+  expect(startFolder([undefined, chat, dir], temp)).toBe(chat);
+  expect(startFolder([temp, join(temp, "harness-bash-1"), chat], temp)).toBe(chat);
+  expect(startFolder([join(dir, "нет"), join(dir, "a.txt"), "Проект", chat], temp)).toBe(chat);
+  expect(startFolder([temp], temp)).toBeUndefined();
 });

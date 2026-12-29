@@ -50,7 +50,7 @@ export interface ConnInfo {
 /** Мост из preload Electron. В браузере его нет — параметры берутся из URL (?ws=…&ticket=…). */
 export interface Bridge {
   connection(): Promise<ConnInfo>;
-  pickFolder(): Promise<string | null>;
+  pickFolder(near?: string): Promise<string | null>;
   /** Язык системных окон и уведомлений (P7-04). */
   setLang?(lang: Lang): void;
   /** Терминал (P2-10): shell в main-процессе Electron, не через демон. */
@@ -532,6 +532,11 @@ export class HarnessStore {
 
   async undoMemory(id: number): Promise<void> {
     await this.need().request("memory/undo", { id });
+    this.set({ memoryRev: this.snap.memoryRev + 1 });
+  }
+
+  async redoMemory(id: number): Promise<void> {
+    await this.need().request("memory/redo", { id });
     this.set({ memoryRev: this.snap.memoryRev + 1 });
   }
 

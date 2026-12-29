@@ -54,6 +54,8 @@ export interface LogRow {
   undone: boolean;
   /** Можно отменить одну эту правку. */
   canUndo: boolean;
+  /** Отменённую правку можно вернуть (BUG-073); у архива навыков отмена — это и есть «Вернуть». */
+  canRedo: boolean;
   /** Можно вернуть память к состоянию после неё (навыки журналом не откатываются). */
   canRevert: boolean;
 }
@@ -66,7 +68,9 @@ export function logRow(e: MemoryLogEntry): LogRow {
         : tr.memory.revertedTo(e.target ?? 0)
       : e.action === "undo"
         ? tr.memory.undid(e.target ?? 0)
-        : tr.memory.did[e.action];
+        : e.action === "redo"
+          ? tr.memory.redid(e.target ?? 0)
+          : tr.memory.did[e.action];
   return {
     id: e.id,
     where: e.kind === "skill" ? tr.memory.skill(e.name) : e.name,
@@ -85,6 +89,7 @@ export function logRow(e: MemoryLogEntry): LogRow {
     ...(e.why ? { why: short(e.why) } : {}),
     undone: e.undone,
     canUndo: !e.undone && ["add", "replace", "remove", "archive"].includes(e.action),
+    canRedo: e.undone && ["add", "replace", "remove"].includes(e.action),
     canRevert: e.kind !== "skill",
   };
 }

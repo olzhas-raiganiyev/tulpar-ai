@@ -33,6 +33,11 @@ export type Block =
   | { type: "limit"; id: string; steps: number; newest: boolean };
 
 const time = (iso: string | undefined): number => (iso ? Date.parse(iso) : Number.NaN);
+/** Записал в память или навык уже после ответа — это не продолжение работы (BUG-072). */
+const NOTES = new Set(["memory", "skill_manage"]);
+/** «Сейчас прочитаю файл» короче; всё, что длиннее, человек мог читать как ответ: из чата оно не уходит. */
+const ANSWER_FROM = 300;
+const isAnswer = (text: string) => text.trim().length >= ANSWER_FROM;
 const open = (t: TurnView | undefined) => t?.status === "running" || t?.status === "queued";
 
 export function buildTimeline(v: ThreadView): Block[] {
@@ -41,11 +46,19 @@ export function buildTimeline(v: ThreadView): Block[] {
   const lastItem = new Map<string, number>();
   const plans = new Map<string, ToolCall>();
   const mutated = new Set<string>();
+  /** Ответы, которые программа попросила переписать: следующий их заменяет, вдвоём они только путают. */
+  const redone = new Set<string>();
+  const lastText = new Map<string, string>();
   v.order.forEach((id, k) => {
     const it = v.items[id]?.item;
     if (!it) return;
     lastItem.set(it.turnId, k);
-    if (it.type === "toolCall") lastTool.set(it.turnId, k);
+    if (it.type === "toolCall" && !NOTES.has(it.tool)) lastTool.set(it.turnId, k);
+    if (it.type === "agentMessage") lastText.set(it.turnId, id);
+    if ((it.type === "toolCall" && it.tool === "council") || (it.type === "nudge" && it.kind === "undone")) {
+      const text = lastText.get(it.turnId);
+      if (text) redone.add(text);
+    }
     if (it.type === "toolCall" && it.tool === "todo" && it.status !== "failed") plans.set(it.turnId, it);
     if (it.type === "snapshot" && it.reason === "tool") mutated.add(it.turnId);
   });
@@ -60,15 +73,13 @@ export function buildTimeline(v: ThreadView): Block[] {
   let waited = 0;
   let prevDone = Number.NaN;
   const planShown = new Set<string>();
-  // записи памяти законченного хода стоят под свёрнутой работой, а не рвут её на части
-  let notes: Block[] = [];
+  // записи памяти стоят в самом низу хода: не рвут работу на части и не отделяют человека от ответа (BUG-072)
+  const notes: Block[] = [];
   const flush = () => {
     if (work) {
       work.ms = Math.max(0, (until || since) - since - waited) || 0;
       blocks.push(work);
     }
-    blocks.push(...notes);
-    notes = [];
     work = null;
     waited = 0;
   };
@@ -98,8 +109,9 @@ export function buildTimeline(v: ThreadView): Block[] {
         break;
       case "agentMessage": {
         if (iv.done && !itemText(iv).trim()) break; // модель вернула только пробелы рядом с вызовом
-        // после хода на виду только итог; промежуточное — внутри свёрнутой работы
-        if (!live && k < (lastTool.get(i.turnId) ?? -1)) add({ kind: "text", id, iv }, iv, live);
+        // после хода на виду итог и всё, что похоже на ответ; короткое «сейчас посмотрю» — внутри работы
+        if (!live && k < (lastTool.get(i.turnId) ?? -1) && (redone.has(id) || !isAnswer(itemText(iv))))
+          add({ kind: "text", id, iv }, iv, live);
         else show({ type: "text", id, iv }, iv);
         break;
       }
@@ -121,8 +133,7 @@ export function buildTimeline(v: ThreadView): Block[] {
           break;
         }
         if (memoryCard(i)) {
-          if (live) show({ type: "memory", id, iv }, iv);
-          else notes.push({ type: "memory", id, iv });
+          notes.push({ type: "memory", id, iv });
           break;
         }
         const plan = live && i.tool === "todo" ? plans.get(i.turnId) : undefined;
@@ -166,7 +177,11 @@ export function buildTimeline(v: ThreadView): Block[] {
 
     if (lastItem.get(i.turnId) !== k) return;
     const turn = v.turns[i.turnId];
-    if (!turn || live) return;
+    if (!turn || live) {
+      if (notes.length) flush();
+      blocks.push(...notes.splice(0));
+      return;
+    }
     flush();
     if (turn.status === "failed") blocks.push({ type: "failed", id: turn.id, error: turn.error ?? "" });
     if (turn.status === "interrupted") blocks.push({ type: "stopped", id: turn.id });
@@ -178,6 +193,7 @@ export function buildTimeline(v: ThreadView): Block[] {
       const ms = time(turn.endedAt) - time(turn.startedAt) - waitedMs(v, turn.id);
       blocks.push({ type: "spent", id: turn.id, ms: Math.max(0, ms) || 0, usage: turn.usage });
     }
+    blocks.push(...notes.splice(0));
     if (turn.limit)
       blocks.push({ type: "limit", id: turn.id, steps: turn.limit, newest: turn.id === latest });
   });

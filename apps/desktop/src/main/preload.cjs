@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("harness", {
   connection: () => ipcRenderer.invoke("harness:connection"),
-  pickFolder: () => ipcRenderer.invoke("harness:pickFolder"),
+  pickFolder: (near) => ipcRenderer.invoke("harness:pickFolder", near),
   setLang: (lang) => ipcRenderer.send("harness:lang", lang),
   // вложения и превью (P4-07)
   files: {
@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld("harness", {
       if (path) ipcRenderer.send("harness:files:dropped", path);
       return path;
     },
-    pick: () => ipcRenderer.invoke("harness:files:pick"),
+    pick: (cwd) => ipcRenderer.invoke("harness:files:pick", cwd),
     savePasted: (type, data) => ipcRenderer.invoke("harness:files:paste", type, data),
     thumbnail: (path, side) => ipcRenderer.invoke("harness:files:thumbnail", path, side),
     preview: (path) => ipcRenderer.invoke("harness:files:preview", path),

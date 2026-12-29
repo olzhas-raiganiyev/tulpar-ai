@@ -19,12 +19,13 @@ const ACTIONS: Record<MemoryLedgerEntry["action"], string> = {
   external: "правка вручную",
   revert: "откат",
   undo: "отмена",
+  redo: "возврат",
   archive: "в архив",
 };
 
 function describe(e: MemoryLedgerEntry): string {
   if (e.action === "revert") return `к правке ${e.revertTo}`;
-  if (e.action === "undo") return `правки ${e.revertTo}`;
+  if (e.action === "undo" || e.action === "redo") return `правки ${e.revertTo}`;
   if (e.action === "replace") return `«${e.entryBefore}» → «${e.entryAfter}»`;
   const text = e.entryAfter ?? e.entryBefore;
   return text ? `«${text}»` : "";

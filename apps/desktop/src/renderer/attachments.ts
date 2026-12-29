@@ -7,7 +7,8 @@ import { tr } from "./texts/index.js";
 export interface FilesBridge {
   /** Путь перетащенного или вставленного файла; пустая строка — на диске его нет (снимок экрана). */
   pathFor(file: File): string;
-  pick(): Promise<string[]>;
+  /** `cwd` — папка чата: с неё откроется окно выбора. */
+  pick(cwd?: string): Promise<string[]>;
   savePasted(type: string, data: ArrayBuffer): Promise<string>;
   /** data: URL или null, если показать нечего. */
   thumbnail(path: string, side: number): Promise<string | null>;

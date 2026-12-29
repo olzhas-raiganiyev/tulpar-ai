@@ -43,6 +43,7 @@ export function Start({
         <h1>{cwd ? tr.start.inFolder(baseName(cwd)) : tr.start.noFolder}</h1>
         <Composer
           draftKey="new"
+          cwd={cwd}
           tall
           busy={false}
           disabled={snap.status !== "online"}
@@ -139,7 +140,8 @@ export function FolderMenu({
     if (folder) onPick(folder);
   };
   // в приложении — системный выбор папки; в браузере (проверка окна) — поле для пути
-  const choose = () => (window.harness ? window.harness.pickFolder().then(take, showError) : setTyping(true));
+  const choose = () =>
+    window.harness ? window.harness.pickFolder(cwd ?? undefined).then(take, showError) : setTyping(true);
   const folders = [...new Set([...(cwd ? [cwd] : []), ...recent])].slice(0, 6);
   return (
     <>

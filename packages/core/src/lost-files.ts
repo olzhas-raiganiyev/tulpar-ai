@@ -23,7 +23,7 @@ export function lostNotice(lost: LostFile[]): string {
     if (!of.length) return [];
     const rest =
       of.length > SHOWN ? say(` и ещё ${of.length - SHOWN}`, ` and ${of.length - SHOWN} more`) : "";
-    const names = of.slice(0, SHOWN).map((f) => `«${safe(f.path)}»`);
+    const names = of.slice(0, SHOWN).map((f) => say(`«${safe(f.path)}»`, `“${safe(f.path)}”`));
     return [`- ${inLang(TITLES[kind])} (${of.length}): ${names.join(", ")}${rest}`];
   });
   return [

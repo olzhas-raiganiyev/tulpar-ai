@@ -148,3 +148,14 @@ export const memoryNudgeDue = (entries: HistoryEntry[], every: number) =>
 
 export const skillNudgeDue = (entries: HistoryEntry[], every: number) =>
   every > 0 && since(entries, "skill") >= every;
+
+/** На этом шаге модель ответила и только записала в память или навык: дальше ей делать нечего. */
+export function onlyNoted(entries: HistoryEntry[], turnId: string, step: number): boolean {
+  const items = entries.filter((e) => e.step === step && e.item.turnId === turnId).map((e) => e.item);
+  const calls = items.filter((i) => i.type === "toolCall");
+  return (
+    calls.length > 0 &&
+    calls.every((c) => c.type === "toolCall" && FLUSH_TOOLS.has(c.tool)) &&
+    items.some((i) => i.type === "agentMessage" && i.text.trim() !== "")
+  );
+}

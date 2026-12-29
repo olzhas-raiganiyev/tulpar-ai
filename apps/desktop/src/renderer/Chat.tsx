@@ -155,6 +155,7 @@ export function Chat({
         ) : (
           <Composer
             draftKey={view.thread.id}
+            cwd={view.thread.cwd}
             busy={busy}
             disabled={false}
             store={store}

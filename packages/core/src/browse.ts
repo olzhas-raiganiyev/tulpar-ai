@@ -133,7 +133,8 @@ const value = (s: string) =>
     .trim()
     .replace(/\s*\n\s*/g, "\n    ")
     .replace(/[^\S\n]{5,}/g, " ") || "—";
-const quoted = (s: string, n?: number) => `«${short(s, n) || say("без названия", "no name")}»`;
+const quoted = (s: string, n?: number) =>
+  say(`«${short(s, n) || "без названия"}»`, `“${short(s, n) || "no name"}”`);
 const digitless = (s: string) => oneLine(s).replace(/\d+/g, "");
 const samePage = (a: string, b: string) => a.replace(/#.*$/, "") === b.replace(/#.*$/, "");
 

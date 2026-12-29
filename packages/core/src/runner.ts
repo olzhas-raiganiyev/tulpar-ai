@@ -79,10 +79,12 @@ import {
   NUDGE_TEXT,
   type NudgeKind,
   type NudgeOptions,
+  onlyNoted,
   skillHint,
   skillNudgeDue,
 } from "./nudges.js";
 import { knownPerson, renderPerson, renderPersonUpdate } from "./person.js";
+import { REPEATS_NOTE, REPEATS_NOTE_AT, REPEATS_STOP_AT, REPEATS_STOP_NOTE, Repeats } from "./repeats.js";
 import { SESSION_SEARCH, SESSION_SEARCH_HINT, sessionSearch, sessionSearchSchema } from "./session-search.js";
 import { candidates, picked, pickedText, pickQuestion } from "./skill-pick.js";
 import {
@@ -390,6 +392,9 @@ interface TurnRun {
   waited: number;
   /** Рассуждение съело весь ответ: следующий шаг — без него. */
   hurry?: boolean;
+  /** Одинаковые вызовы с одинаковым результатом (BUG-070); `stuck` — ход пора заканчивать ответом. */
+  repeats: Repeats;
+  stuck?: boolean;
   /** «Готово» без дела в этом ходе уже возвращали: второй раз не спорим. */
   doneChecked?: boolean;
   /** Перед итогом собрать ещё два ответа и свести в один (S-04). */
@@ -646,6 +651,7 @@ export class Runner {
       window: this.opts.contextWindow,
       maxTokens: this.opts.maxTokens,
       council: this.councils.delete(turn.id),
+      repeats: new Repeats(),
     };
     this.active.set(thread.id, run);
     try {
@@ -662,6 +668,11 @@ export class Runner {
         // после inbox: если работать не с чем, сообщение человека всё равно останется в чате
         if (step === 1) await this.syncModel(run);
         const first = consumed.find((i) => i.type === "userMessage");
+        // человек сказал что-то новое — счёт повторов заново
+        if (first) {
+          run.repeats = new Repeats();
+          run.stuck = false;
+        }
         // субагент только читает — снимки ему не нужны
         if (step === 1 && first && !thread.parent)
           run.startTree = await this.snapshot(run, step, first.id, "turn");
@@ -671,7 +682,10 @@ export class Runner {
         }
         // на последнем шаге инструментов уже нет
         if (nudges && this.skills && step > 1 && step < run.maxSteps) {
-          if (skillNudgeDue(this.store.history(thread.id), nudges.skillCalls)) this.nudge(run, "skill", step);
+          const history = this.store.history(thread.id);
+          // после ответа и записи в память работы уже нет: пинок только вытянул бы пустое «готов» (BUG-072)
+          if (skillNudgeDue(history, nudges.skillCalls) && !onlyNoted(history, turn.id, step - 1))
+            this.nudge(run, "skill", step);
         }
         const outcome = await this.modelStep(run, step);
         if (run.ac.signal.aborted) {
@@ -1014,7 +1028,8 @@ export class Runner {
   /** Один шаг: модель → (вызовы инструментов). "done" — модель ответила без вызовов. */
   private async modelStep(run: TurnRun, step: number): Promise<"done" | "continue"> {
     const { thread, turnId } = run;
-    const last = step >= run.maxSteps;
+    const limited = step >= run.maxSteps;
+    const last = limited || run.stuck === true;
     const schemas = this.schemasFor(run);
     // субагент — свой системный промпт (только чтение, отчёт в конце)
     const base =
@@ -1029,11 +1044,14 @@ export class Runner {
         (run.web ? inLang(WEB_HINT) + (this.web?.acts ? inLang(BROWSER_HINT) : "") : "");
 
     let messages: ChatMessage[] = buildMessages(system, this.store.history(thread.id));
+    const before = messages;
     messages = await this.compact(run, step, system, schemas, messages);
+    // прежние результаты сжаты: прочитать их ещё раз — не повтор
+    if (messages !== before) run.repeats = new Repeats();
     if (step === 1 && (await this.pickSkill(run, messages, schemas)))
       messages = buildMessages(system, this.store.history(thread.id));
     if (run.nudge) messages.push({ role: "user", content: run.nudge });
-    if (last) messages.push({ role: "user", content: inLang(FINAL_STEP_NOTE) });
+    if (last) messages.push({ role: "user", content: inLang(limited ? FINAL_STEP_NOTE : REPEATS_STOP_NOTE) });
     const note = step > 1 && !thread.parent ? replyNote(this.store.history(thread.id)) : undefined;
     if (note) messages.push({ role: "user", content: note });
     run.nudge = undefined;
@@ -1128,6 +1146,10 @@ export class Runner {
         continue;
       }
       await this.executeCall(run, item, step, schemas);
+      const done = this.store.getItem(item.id)?.item;
+      const same = done?.type === "toolCall" ? run.repeats.add(done) : 0;
+      if (same >= REPEATS_STOP_AT) run.stuck = true;
+      else if (same >= REPEATS_NOTE_AT) run.nudge = inLang(REPEATS_NOTE);
     }
     return "continue";
   }

@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, isAbsolute, join } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { extname, isAbsolute, join, sep } from "node:path";
 import { locale } from "@harness/protocol";
 import { tr } from "./texts/index.js";
 
@@ -22,6 +22,31 @@ export function canPreview(path: unknown): path is string {
   } catch {
     return false;
   }
+}
+
+/**
+ * С какой папки открыть системное окно выбора: первая существующая. Временную не предлагаем: без подсказки
+ * macOS запоминает последнюю папку и открывала человеку T с тысячами служебных папок (BUG-074).
+ */
+export function startFolder(wanted: unknown[], temp: string): string | undefined {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const base = real(temp);
+  return wanted.find((p): p is string => {
+    if (typeof p !== "string" || !isAbsolute(p)) return false;
+    try {
+      if (!statSync(p).isDirectory()) return false;
+    } catch {
+      return false;
+    }
+    const at = real(p);
+    return at !== base && !at.startsWith(base + sep);
+  });
 }
 
 /** Что можно вставить из буфера без файла на диске (снимок экрана, картинка из браузера). */

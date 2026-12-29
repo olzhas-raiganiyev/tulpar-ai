@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { APP_NAME, setLang } from "@harness/protocol";
 import {
   app,
@@ -18,7 +18,7 @@ import { AgentPages } from "./agent-pages.js";
 import { BrowserLink } from "./browser-link.js";
 import { type DaemonConn, devLaunch, ensureDaemon, harnessHome, packagedLaunch } from "./daemon.js";
 import { DocViews, registerDocScheme } from "./doc-views.js";
-import { canPreview, PasteStore } from "./files.js";
+import { canPreview, PasteStore, startFolder } from "./files.js";
 import { Notices } from "./notices.js";
 import { keepSettings } from "./settings.js";
 import { type OpenRequest, TerminalHost } from "./terminal.js";
@@ -213,14 +213,25 @@ async function askReplace(): Promise<boolean> {
   });
   return r.response === 0;
 }
-ipcMain.handle("harness:pickFolder", async (e) => {
+/** Где человек выбирал в прошлый раз, пока приложение открыто. */
+const lastPicked: { folder?: string; files?: string } = {};
+/** Откуда открыть окно выбора: прошлое место, папка чата, «Загрузки», домашняя. */
+const openAt = (...wanted: unknown[]) => {
+  const at = startFolder([...wanted, app.getPath("downloads"), app.getPath("home")], app.getPath("temp"));
+  return at ? { defaultPath: at } : {};
+};
+ipcMain.handle("harness:pickFolder", async (e, cwd: unknown) => {
   const win = BrowserWindow.fromWebContents(e.sender);
+  const near = typeof cwd === "string" ? dirname(cwd) : undefined;
   const opts = {
     title: tr.dialogs.folder,
+    ...openAt(lastPicked.folder, near, app.getPath("documents")),
     properties: ["openDirectory", "createDirectory"] as Array<"openDirectory" | "createDirectory">,
   };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
-  return r.canceled ? null : (r.filePaths[0] ?? null);
+  const folder = r.canceled ? undefined : r.filePaths[0];
+  if (folder) lastPicked.folder = dirname(folder);
+  return folder ?? null;
 });
 
 // вложения и превью (P4-07)
@@ -303,15 +314,17 @@ ipcMain.on("harness:docs:find", (_e, id: unknown, text: unknown, how: unknown) =
 );
 ipcMain.handle("harness:docs:outside", (_e, id: unknown) => documents.openOutside(id));
 ipcMain.on("harness:docs:reveal", (_e, id: unknown) => documents.reveal(id));
-ipcMain.handle("harness:files:pick", async (e) => {
+ipcMain.handle("harness:files:pick", async (e, cwd: unknown) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const opts = {
     title: tr.dialogs.files,
+    ...openAt(lastPicked.files, cwd),
     properties: ["openFile", "multiSelections"] as Array<"openFile" | "multiSelections">,
   };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   if (r.canceled) return [];
   for (const f of r.filePaths) picked.add(f);
+  if (r.filePaths[0]) lastPicked.files = dirname(r.filePaths[0]);
   return r.filePaths;
 });
 // путь сообщает preload, и только для файла, который человек перетащил или вставил

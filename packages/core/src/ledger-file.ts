@@ -15,6 +15,7 @@ export type MemoryLedger = Pick<
   | "memoryLog"
   | "memoryLogIn"
   | "isMemoryChangeUndone"
+  | "undoOf"
 >;
 
 export function readRaw(path: string): string | null {
@@ -94,6 +95,45 @@ export function undoChange(
       revertTo: id,
       ...(e.entryAfter !== undefined ? { entryBefore: e.entryAfter } : {}),
       ...(e.entryBefore !== undefined ? { entryAfter: e.entryBefore } : {}),
+    });
+    return e.path;
+  });
+}
+
+/** Вернуть отменённую правку: отмена отмены (BUG-073). Отменять и возвращать можно сколько угодно раз. */
+export function redoChange(
+  ledger: MemoryLedger,
+  id: number,
+  owns: (path: string) => boolean,
+  inverse: (undo: MemoryLedgerEntry, now: string | null) => string | null,
+): string {
+  return ledger.transaction(() => {
+    const e = ledger.getMemoryChange(id);
+    if (!e || !owns(e.path))
+      throw new Error(say(`В журнале нет правки ${id}`, `There is no change ${id} in the log`));
+    const undoId = ledger.undoOf(id);
+    const undo = undoId === undefined ? undefined : ledger.getMemoryChange(undoId);
+    if (!undo) throw new Error(say("Эта правка не отменена", "This change is not undone"));
+    const now = readRaw(e.path);
+    const next = now === undo.after ? undo.before : inverse(undo, now);
+    if (now !== undo.after && next === null)
+      throw new Error(
+        say(
+          "Вернуть не получилось: такая запись уже есть или её потом изменили. Поправь вручную.",
+          "Could not restore it: the entry is already there or was changed later. Correct it by hand.",
+        ),
+      );
+    writeLedgered(ledger, e.path, next, {
+      action: "redo",
+      source: "user",
+      revertTo: id,
+      ...(e.entryBefore !== undefined ? { entryBefore: e.entryBefore } : {}),
+      ...(e.entryAfter !== undefined ? { entryAfter: e.entryAfter } : {}),
+      // слова человека остаются при записи: по ним её узнают разбор чатов и уборка
+      ...(e.quote !== undefined ? { quote: e.quote } : {}),
+      ...(e.threadId ? { threadId: e.threadId } : {}),
+      ...(e.turnId ? { turnId: e.turnId } : {}),
+      ...(e.itemId ? { itemId: e.itemId } : {}),
     });
     return e.path;
   });

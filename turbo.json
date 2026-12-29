@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": ["scripts/test-temp.mjs"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

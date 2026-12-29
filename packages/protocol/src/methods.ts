@@ -30,7 +30,7 @@ export const MemoryLogEntry = z.object({
   kind: z.enum(["user", "memory", "skill"]),
   /** Имя файла памяти или навыка. */
   name: z.string(),
-  action: z.enum(["add", "replace", "remove", "edit", "external", "revert", "undo", "archive"]),
+  action: z.enum(["add", "replace", "remove", "edit", "external", "revert", "undo", "redo", "archive"]),
   source: z.enum(["agent", "user", "external"]),
   before: z.string().optional(),
   after: z.string().optional(),
@@ -42,7 +42,7 @@ export const MemoryLogEntry = z.object({
   quote: z.string().optional(),
   /** Почему запись изменила еженедельная уборка (0.26.0). */
   why: z.string().optional(),
-  /** revert — к состоянию после какой правки; undo — какую правку отменили. */
+  /** revert — к состоянию после какой правки; undo и redo — какую правку отменили или вернули. */
   target: z.number().int().optional(),
   /** Эту правку уже отменили. */
   undone: z.boolean(),
@@ -312,6 +312,11 @@ export const ClientRequests = {
   },
   /** Отменить одну правку памяти или навыка, остальные остаются. */
   "memory/undo": {
+    params: z.object({ id: z.number().int().positive() }),
+    result: Empty,
+  },
+  /** Вернуть отменённую правку (0.33.0); отменить её потом можно снова. */
+  "memory/redo": {
     params: z.object({ id: z.number().int().positive() }),
     result: Empty,
   },

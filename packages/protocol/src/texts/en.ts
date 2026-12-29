@@ -19,6 +19,7 @@ export const en: Texts = {
     effort: "Reasoning",
     memory: "Memory edited by hand",
     memoryUndo: "Memory edit undone",
+    memoryRedo: "Undone memory edit restored",
     memoryRevert: "Memory restored to an earlier edit",
     revertFiles: "Files restored to how they were before the turn",
     worktree: "Separate branch",

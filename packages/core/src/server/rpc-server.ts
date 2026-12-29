@@ -722,7 +722,8 @@ export class RpcServer {
         if (!m) throw new RpcError(ErrorCode.InvalidRequest, say("Память выключена", "Memory is off"));
         return this.attempt(() => ({ changed: m.revertTo(p.id) }));
       }
-      case "memory/undo": {
+      case "memory/undo":
+      case "memory/redo": {
         const p = this.params(method, raw);
         const path = store.getMemoryChange(p.id)?.path;
         const owner = [runner.memory, runner.skills].find((o) => o && path?.startsWith(`${o.dir}/`));
@@ -732,7 +733,8 @@ export class RpcServer {
             say(`В журнале нет правки ${p.id}`, `There is no change ${p.id} in the log`),
           );
         return this.attempt(() => {
-          owner.undo(p.id);
+          if (method === "memory/undo") owner.undo(p.id);
+          else owner.redo(p.id);
           return {};
         });
       }

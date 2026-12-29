@@ -26,6 +26,7 @@ const noVoice = () => () => {};
 
 export function Composer({
   draftKey,
+  cwd,
   busy,
   disabled,
   blocked,
@@ -45,6 +46,8 @@ export function Composer({
   tall = false,
 }: {
   draftKey: string;
+  /** Папка чата: с неё откроется выбор файлов. */
+  cwd: string | null;
   /** Агент работает: Enter — уточнить по ходу. */
   busy: boolean;
   disabled: boolean;
@@ -261,7 +264,7 @@ export function Composer({
             disabled={disabled}
             title={tr.composer.attachHint}
             aria-label={tr.composer.attach}
-            onClick={() => void bridge.pick().then(attach, showError)}
+            onClick={() => void bridge.pick(cwd ?? undefined).then(attach, showError)}
           >
             <Icon name="plus" size={18} />
           </button>
